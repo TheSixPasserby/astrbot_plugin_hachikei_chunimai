@@ -1,0 +1,92 @@
+# 开发、测试与部署运维指南（Development & Operations）
+
+> 适用版本：`v0.5.2`  
+> 相关文档：[AGENTS.md](../AGENTS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [API_AND_INTEGRATIONS.md](API_AND_INTEGRATIONS.md)
+
+---
+
+## 1. 常见开发任务 SOP
+
+### 1.1 新增用户或管理员命令
+1. **编写处理函数**：在 `commands/` 对应领域模块中添加 `async def xxx_handler(event: AstrMessageEvent, ...)`（使用 `core.event.plain_result` / `markdown_result` / `image_result` 产出结果，**不要在 async generator 中 `return <value>`**）。
+   - 若涉及耗时外部请求或渲染，优先复用 [commands/score_common.py](../commands/score_common.py) 中的 `render_image_async()` 与 `prefetch_covers()`。
+   - 管理员命令开头统一校验 `if not self.rt.is_admin(event): ...`。
+2. **注册路由与描述**：在 [main.py](../main.py) 的 `MaiChuPlugin` 上添加 `@command("主命令", alias={...})`，调用 `self.rt.is_group_disabled(event)` 检查群开关，并**务必填写一行简洁中文 docstring**（由 `tests/test_qqbot_panel.py` 强制校验）。
+3. **更新帮助文本与图表**：将新命令补充到 [commands/help.py](../commands/help.py) 的 `HELP_SECTIONS`（或 `ADMIN_HELP_TEXT`），[render/help.py](../render/help.py) 会自动同步更新帮助图片。
+4. **若需同步至 QQ 官方指令面板**：调整 [clients/qqbot_panel.py](../clients/qqbot_panel.py) 的 `DEFAULT_QQBOT_COMMANDS`（总数 `<= 20`，`name` 无 `/`，显示宽度 `name <= 14`、`desc <= 28`）。
+
+### 1.2 新增自然语言无前缀指令
+- 在 [commands/nlp.py](../commands/nlp.py) 顶部预编译模块级正则 `_XXX_RE = re.compile(...)`，然后在 `NlpService.handle()` 按游戏分支添加匹配调用。
+- **注意**：不要破坏群聊猜歌优先级——猜歌仅在实际命中时才提前 `return`。
+
+### 1.3 新增外部 HTTP 客户端 / API 方法
+- 继承 [core/http.py](../core/http.py) 的 `BaseHTTPClient`，通过 `self._get_session()` 与 `proxy=self.http_proxy` 发请求；若需要宽松处理空响应体（如 `200 ""` / `204`），请参考 [clients/qqbot_panel.py](../clients/qqbot_panel.py) 的 `_request_json()`。
+- **严禁**在实例字段中保存任何用户级凭据；所有用户态方法显式接收 `token` / `access_token`。
+- 在 [core/context.py](../core/context.py) `PluginRuntime` 中装配并在 `close()` 中 `await client.close()`。
+
+### 1.4 调整 B50 渲染视觉与预览验收
+1. 徽章/元素修改 [render/badges.py](../render/badges.py)（保持 `3x` 超采样 + `LANCZOS` 下采样 + `@lru_cache`），排版修改 [render/b50.py](../render/b50.py)。
+2. 新增半透明视觉层请使用独立图层 + `alpha_composite()` 或 `_tint_white()` 实色混合，禁止在主 `RGBA` 画布直接用 `ImageDraw` 覆写低 Alpha 色块。
+3. 运行离线全 50 曲预览并实际打开图片审查（重点检查文字截断、豆腐框、配色对比度及边缘留白）：
+   ```bash
+   python tools/preview_b50.py /tmp/b50_preview.png
+   ```
+
+### 1.5 版本号发布 Checklist
+- 同步更新 [metadata.yaml](../metadata.yaml) 的 `version` 与 [main.py](../main.py) `@register(..., "<version>", ...)`（由 `tests/test_plugin_load.py` 自动检验一致性）。
+- 更新 [CHANGELOG.md](../CHANGELOG.md)，若变更配置项同步修改 [_conf_schema.json](../_conf_schema.json) 与 [README.md](../README.md)。
+
+---
+
+## 2. 完整测试套件索引（30 个测试文件）
+
+共享夹具：[tests/conftest.py](../tests/conftest.py) — 自动将仓库根路径注册为包 `astrbot_plugin_hachikei_chunimai`，确保无论工作目录名称如何都能隔离稳定运行。
+
+| 分类 | 测试文件 | 核心验证内容 |
+|---|---|---|
+| **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、49+ 命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
+| | `test_credential_isolation.py` | 锁定 `LxnsAPI` / `MaimaiAPI` 无用户态可变共享凭据 |
+| | `test_qr_sync_migration.py` | 锁定 `maimai-py==1.6.0` OAuth 签名、禁用 `developer_token`、新异常映射（未安装 `maimai-py` 时自动 skip） |
+| | `test_refactor_regressions.py` | 锁定 `v0.5.0` 修复的 10 个核心 Bug 与英文命令入口 |
+| | `test_api_compliance.py` | 锁定水鱼现代 `/player/record(s)`、版牌映射、落雪 OAuth `expires_in`、`403` 映射、Standard/DX ID 区分 |
+| | `test_qqbot_panel.py` | 锁定 20 条默认面板指令格式/双宽/与 `main.py` 对齐、全 `@command` docstring、`sync_commands` 幂等与管理员权限 |
+| **账号、权限与存储** | `test_account.py` | `绑定QQ` 存储、`Import-Token` pending 生命周期、`user_key` / `group_id` 提取 |
+| | `test_unbind_qq.py` | `解绑QQ` 幂等清理与三端解绑命令完整性 |
+| | `test_token_lifecycle.py` | 落雪 OAuth Token 写入、过期时间判断与自动续期触发 |
+| | `test_df_token_query.py` | 水鱼 `Import-Token` 优先于 QQ 查询与无凭据错误提示 |
+| | `test_group_config_store.py` | 并发写锁保护下的群游戏模式、查分器与开关持久化 |
+| | `test_admin.py` | 管理员切换游戏、查分器别名映射与 `get_prober()` |
+| | `test_sync.py`, `test_sgid_functions.py` | `SGWCMAID` 提取、归一化、180s 时效与未装依赖友好报错 |
+| **数据与业务计算** | `test_unified.py` | DivingFish / Lxns / CHUNITHM → `UnifiedScore` 与 ID 映射转换 |
+| | `test_music_data_init.py`, `test_mai_data_functions.py` | `MusicDataManager` 初始化、搜索与现行 `compute_ra()` 计算 |
+| | `test_chu_functions.py` | CHUNITHM 评级阈值与两位小数截断 `chu_rating()` |
+| | `test_level_progress.py`, `test_rise_suggestion.py` | 等级进度过滤与推分建议（锁定难度索引不跨谱推荐） |
+| | `test_alias_push_session.py`, `test_nlp_service.py` | 群别名推送开关状态与自然语言路由行为 |
+| | `test_fun.py`, `test_make_proxy.py` | 每日运势确定性、代理 URL 规范化 |
+| **渲染与资源缓存** | `test_render_b50.py` | 50 曲 B50 渲染、全 11 档 Rating 框、徽章/星标、`render/assets/` 缺失纯渐变降级 |
+| | `test_render_b30.py`, `test_render_help.py` | B30 与帮助图渲染尺寸及 `HELP_SECTIONS` 结构校验 |
+| | `test_cover_cache.py`, `test_image_base64.py`, `test_emoji_sanitize.py` | 封面 5 位补零/.jpg 回退/占位图、Base64 编码、Emoji 清理防豆腐框 |
+
+---
+
+## 3. 测试、CI 与线上部署运维
+
+### 3.1 CI 流水线（[.github/workflows/ci.yml](../.github/workflows/ci.yml)）
+- 触发：`push` / `pull_request` 至 `main` 分支（Python `3.11` & `3.12`）。
+- 流程：安装 `requirements.txt` 与 `pytest` → `python -m pytest tests -q` → 全仓库 `ast.parse` 语法烟测。
+
+### 3.2 在 AstrBot Docker 容器内运行全量测试
+在已部署 `maimai-py==1.6.0` 的 AstrBot 生产容器中测试，不污染插件源码目录（不留 `__pycache__` 和 `.pytest_cache`）：
+
+```bash
+docker exec \
+  -e PYTHONDONTWRITEBYTECODE=1 \
+  -w /AstrBot/data/plugins/astrbot_plugin_hachikei_chunimai \
+  astrbot pytest tests -v -o cache_dir=/tmp/pytest_cache
+```
+
+### 3.3 从本地同步更新至服务器（macOS 部署注意事项）
+1. **严禁使用 macOS 默认 `tar`**：会附带 `._*` AppleDouble 垃圾文件污染 Linux/Windows 挂载卷及 `git status`。请使用 Python `tarfile` 过滤 `._*`、`.DS_Store`、`__pycache__`、`.pytest_cache` 后生成部署归档。
+2. **严禁直接覆盖删除后不备份**：更新前将旧插件目录打包备份至插件目录外（例如 `/tmp/`；不要放在 `data/plugins/` 内以免被 AstrBot 当作重复插件扫描）。
+3. **清理已删模块与旧 `command/` 目录，保护 `plugin_data/`**：解压新版本前清空旧插件源码目录中的过期 `.py` 与缓存，但**绝不要触碰** `data/plugin_data/astrbot_plugin_hachikei_chunimai/`（用户绑定、群配置与封面缓存均在此处）。
+4. **重启容器注意**：使用 `docker restart astrbot` 重载插件；避免随意 `docker rm` 重建容器，否则可能丢失容器可写层中预装的系统依赖（如 `maimai-py` 或运行库）。

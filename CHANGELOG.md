@@ -28,7 +28,7 @@
 - **`clients/`**：收口 `divingfish.py`、`lxns.py`（抽取 OAuth/公共请求基元）、`qr_sync.py`、`cover.py`（复用长连接 ClientSession + 文件句柄安全关闭）
 - **`data/`**：收口 `unified.py`、`mai_data.py`（`MusicList`/`AliasList` O(1) 索引、`GuessManager` round_id 与任务生命周期、`add_local_alias`/`resolve_music`/`get_lxns_ds_map` 公开接口，删死代码 `filter_music`）、`chu_data.py`（定数表缓存）
 - **`render/`**：抽取 `render/board.py` 共享分表画布引擎合并 B50/B30 重复绘制代码，支持长曲名截断防重叠；`render/image_utils.py` 抽取 `crop_cover_fft` 并让 `pie_chart` 使用中文字体；`render/font.py` 支持包路径字体查找
-- **`commands/`**：从 `command/` 迁移并统一消费公开接口；`main.py` 瘦身至 ~440 行薄路由
+- **`commands/`**：从 `command/` 迁移并统一消费公开接口；`main.py` 瘦身为约 600 行薄委托路由（50 个 `@command` 全量保留）
 
 ### Bug 修复
 - **严重**：修复 `NlpService.handle` 在群聊猜歌未命中时无条件 `return` 吞掉所有后续自然语言命令的问题
@@ -53,8 +53,8 @@
   - 落雪 `403` 隐私权限映射为 `UserDisabledQueryError`，新增 `LxnsAPI.mai_ap_bests()`（AP50）
 
 ### 文档与测试
-- 新增 `docs/ARCHITECTURE.md`（替代过时的 `docs/CODE_AUDIT.md`）
-- 升级测试夹具与全套测试，新增 `tests/test_refactor_regressions.py`
+- 新增 `docs/ARCHITECTURE.md`（替代过时的 `docs/CODE_AUDIT.md`），并在后续文档体系完善中补充 `AGENTS.md`、`docs/API_AND_INTEGRATIONS.md`、`docs/DEVELOPMENT.md` 与新版 `README.md`
+- 升级测试夹具与全套测试，新增 `tests/test_refactor_regressions.py`、`tests/test_api_compliance.py` 与 `tests/test_qqbot_panel.py`
 
 ## v0.4.1 (2026-10-06)
 
