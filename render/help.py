@@ -7,21 +7,13 @@ from PIL import Image, ImageDraw
 from .emoji import sanitize_emoji
 from .font import get_font
 
-
-# 配色
 _BG = (255, 255, 255, 255)
 _HEADER_BG = (66, 133, 244, 255)
 _TITLE = (33, 33, 33, 255)
 _TEXT = (60, 60, 60, 255)
 _MUTED = (120, 120, 120, 255)
 _CMD = (30, 100, 200, 255)
-_STAR = (230, 150, 0, 255)
 _DIVIDER = (220, 220, 220, 255)
-
-
-def _text_width(draw: ImageDraw.ImageDraw, text: str, font) -> int:
-    bbox = draw.textbbox((0, 0), text, font=font)
-    return bbox[2] - bbox[0]
 
 
 def render_help(
@@ -30,38 +22,24 @@ def render_help(
     group_game: str | None = None,
     width: int = 640,
 ) -> Image.Image:
-    """把结构化帮助数据渲染成 PNG 图片。
-
-    Args:
-        sections: 与 ``command.help.HELP_SECTIONS`` 同构的结构化数据。
-        current_game / group_game: 用于动态页眉。
-        width: 图片宽度（高度自适应）。
-
-    Returns:
-        Pillow Image 对象。
-    """
+    """把结构化帮助数据渲染成 PNG 图片。"""
     game_label = "maimai DX" if current_game == "maimai" else "CHUNITHM"
     group_label = ""
     if group_game is not None:
         group_label = "maimai DX" if group_game == "maimai" else "CHUNITHM"
 
-    # 先测量高度
     pad = 20
     header_h = 90
     row_h = 30
     section_gap = 26
 
-    def _section_lines(sec: dict) -> int:
-        return len(sec["commands"])
-
-    total_rows = sum(_section_lines(s) for s in sections.values())
+    total_rows = sum(len(s["commands"]) for s in sections.values())
     total_sections = len(sections)
-    # 页眉 + 提示 + 各分区（标题行 + 表头行 + 数据行）+ 分区间隔
     hint_h = 60
     height = (
         header_h
         + hint_h
-        + total_sections * (section_gap + 34)  # 标题 + 表头
+        + total_sections * (section_gap + 34)
         + total_rows * row_h
         + pad * 2
     )
@@ -92,22 +70,19 @@ def render_help(
 
     y += 4
     sec_title_font = get_font(17, bold=True)
+    header_font = get_font(12, bold=True)
+    row_font = get_font(14)
     col_cmd = pad
     col_alias = pad + 250
     col_desc = pad + 360
 
-    for key, sec in sections.items():
-        # 分区标题
+    for sec in sections.values():
         draw.text((pad, y), sanitize_emoji(f"{sec['emoji']} {sec['title']}"), font=sec_title_font, fill=_TITLE)
         y += 26
-        # 表头
-        header_font = get_font(12, bold=True)
         draw.text((col_cmd, y), "命令", font=header_font, fill=_MUTED)
         draw.text((col_alias, y), "别名", font=header_font, fill=_MUTED)
         draw.text((col_desc, y), "说明", font=header_font, fill=_MUTED)
         y += 18
-        # 数据行
-        row_font = get_font(14)
         for c in sec["commands"]:
             cmd_text = sanitize_emoji(c["cmd"])
             if c.get("star"):
@@ -116,7 +91,6 @@ def render_help(
             draw.text((col_alias, y), sanitize_emoji(c["alias"]), font=row_font, fill=_TEXT)
             draw.text((col_desc, y), sanitize_emoji(c["desc"]), font=row_font, fill=_TEXT)
             y += row_h
-        # 分区间隔
         draw.line([pad, y - 6, width - pad, y - 6], fill=_DIVIDER, width=1)
         y += section_gap
 

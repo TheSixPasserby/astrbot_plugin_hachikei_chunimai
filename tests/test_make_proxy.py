@@ -1,11 +1,6 @@
-"""make_proxy 纯函数测试（无外部依赖）。"""
+"""make_proxy 纯函数测试。"""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from astrbot_plugin_hachikei_chunimai.utils import make_proxy  # noqa: E402
+from astrbot_plugin_hachikei_chunimai.core.utils import make_proxy
 
 
 def test_none_returns_none():
@@ -34,7 +29,6 @@ def test_existing_scheme_preserved():
 
 
 def test_scheme_normalized_to_http():
-    # 已含 scheme 的地址（含 socks5://）原样保留，不做改动
     assert make_proxy("socks5://127.0.0.1:1080") == "socks5://127.0.0.1:1080"
 
 

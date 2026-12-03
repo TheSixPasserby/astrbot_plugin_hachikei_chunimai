@@ -11,9 +11,9 @@ maimai DX & CHUNITHM 综合 AstrBot 插件：查分、搜歌、猜歌、牌桌�
 | ✅ | B50 / B30 图片渲染（失败自动回退 Markdown） |
 | ✅ | 帮助菜单图片渲染（含文字回退） |
 | ✅ | 搜歌（曲名 / 定数 / BPM / 曲师 / 谱师 / 别名 / ID） |
-| ✅ | 别名查询、投票、管理 |
+| ✅ | 别名查询、投票、管理与 WebSocket 推送 |
 | ✅ | 猜歌游戏（文字 + 曲绘） |
-| ✅ | 定数表、推分建议、版牌进度 |
+| ✅ | 定数表、推分建议、版牌进度、等级进度 |
 | ✅ | 每日运势、随机选歌 |
 | ✅ | SGWCMAID 二维码同步到水鱼 / 落雪（maimai-py） |
 | ✅ | 落雪 OAuth 授权绑定（refresh_token 自动续期） |
@@ -35,8 +35,8 @@ maimai DX & CHUNITHM 综合 AstrBot 插件：查分、搜歌、猜歌、牌桌�
 ### 依赖说明
 
 - `maimai-py==1.6.0` — 二维码同步功能需要，含 `maimai-ffi==0.7.1`（二进制 wheel）
-- Python >= 3.9
-- 若 `maimai-py` 安装失败（lxml 版本冲突等），二维码同步功能不可用，其他功能正常
+- Python >= 3.10
+- 若 `maimai-py` 安装失败，二维码同步功能不可用，其他功能正常
 
 ## 配置
 
@@ -47,8 +47,10 @@ maimai DX & CHUNITHM 综合 AstrBot 插件：查分、搜歌、猜歌、牌桌�
 | `mai_divingfish_token` | — | DivingFish Developer Token |
 | `divingfish_client_id` | — | DivingFish OAuth Client ID（maimai-py 1.6.0 起） |
 | `divingfish_client_secret` | — | DivingFish OAuth Client Secret |
-| `http_proxy` | — | HTTP 代理（所有外部 HTTP 请求统一走此代理） |
+| `http_proxy` | — | HTTP 代理（所有外部 HTTP/WebSocket 请求统一走此代理） |
 | `use_yuzuchan_proxy` | `false` | 是否走柚子查分器反代（`proxy.yuzuchan.site`） |
+| `enable_guess_game` | `true` | 全局启用猜歌和猜曲绘 |
+| `enable_qqbot_cmd_sync` | `true` | 自动将 20 条常用命令同步至 QQ 官方机器人指令面板（`/v2/panels`） |
 | `lxns_dev_key` | — | 落雪开发者 API 密钥 |
 | `lxns_client_id` | — | 落雪 OAuth 应用 ID |
 | `lxns_client_secret` | — | 落雪 OAuth 应用密钥 |
@@ -73,11 +75,9 @@ maimai DX & CHUNITHM 综合 AstrBot 插件：查分、搜歌、猜歌、牌桌�
 | `帮助` | 查看完整命令 |
 | `管理帮助` | 管理员命令菜单 |
 
-未绑定时发送 `b50` / `minfo` 会给出绑定指引，而不是干巴巴的「用户不存在」。
+未绑定时发送 `b50` / `minfo` 会给出绑定指引。
 
 ## 测试
-
-纯函数 + 插件加载冒烟测试，共 128 个用例：
 
 ```
 pytest tests
@@ -85,41 +85,17 @@ pytest tests
 
 ## 项目结构
 
+采用严格单向依赖的分层架构（详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）：
+
 ```
-├── main.py              # 入口：命令注册、生命周期、薄委托路由
-├── api_client.py        # DivingFish + Yuzuchan API
-├── lxns_client.py       # Lxns API
-├── qr_sync.py           # 二维码同步（maimai-py）
-├── mai_data.py          # maimai 歌曲/别名数据
-├── chu_data.py          # CHUNITHM 歌曲数据
-├── storage.py           # 用户/群配置持久化
-├── models.py            # Pydantic 模型
-├── unified.py           # 统一成绩模型（DivingFish / Lxns / CHUNITHM）
-├── errors.py            # 异常定义与中文文案
-├── utils.py             # 工具函数
-├── cover.py             # 封面缓存
-├── image_utils.py       # PIL 工具
-├── command/
-│   ├── account.py       # 账号绑定（QQ / 落雪 / 水鱼）
-│   ├── admin.py         # 管理命令（切游戏 / 查分器 / 别名源 / 数据更新）
-│   ├── sync.py          # 同步数据（SGWCMAID 二维码）
-│   ├── nlp.py           # 自然语言路由（猜歌 / 运势 / 别名查歌等）
-│   ├── mai_score.py     # maimai 查分（DivingFish + Lxns）
-│   ├── chu_score.py     # CHUNITHM 命令
-│   ├── mai_search.py    # 搜索
-│   ├── mai_table.py     # 牌桌 / 进度 / 推分
-│   ├── mai_guess.py     # 猜歌
-│   ├── alias.py         # 别名管理
-│   ├── fun.py           # 运势 / 随机选歌
-│   └── help.py          # 帮助菜单
-├── render/
-│   ├── b50.py           # maimai B50 图片渲染
-│   ├── b30.py           # CHUNITHM B30 图片渲染
-│   ├── help.py          # 帮助图渲染
-│   ├── font.py          # 字体加载
-│   ├── emoji.py         # emoji → 单色符号回退
-│   └── cache.py         # 渲染缓存
-├── tests/               # 单元测试 + 插件加载冒烟测试
+├── main.py              # 插件薄入口：@register、生命周期、@command 委托路由
+├── core/                # 基础设施层：logging / errors / models / utils / event / http / storage / pending / context
+├── clients/             # 外部集成层：divingfish / lxns / qr_sync / cover
+├── data/                # 领域数据层：unified / mai_data / chu_data
+├── render/              # 图片渲染层：board / b50 / b30 / help / font / emoji / image_utils / cache
+├── commands/            # 命令业务层：account / admin / sync / score_common / mai_* / chu_score / alias / fun / help / nlp
+├── docs/                # 架构与扩展说明（ARCHITECTURE.md）
+├── tests/               # 单元测试 + 插件加载冒烟 + 回归测试
 ├── tools/               # 本地预览脚本（preview_b50 / b30 / render）
 ├── _conf_schema.json    # 配置 schema
 ├── metadata.yaml        # 插件元数据

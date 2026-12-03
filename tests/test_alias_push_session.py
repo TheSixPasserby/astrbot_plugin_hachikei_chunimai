@@ -1,13 +1,10 @@
-"""别名推送 session 映射存储测试（纯逻辑，无需 AstrBot/PIL）。"""
+"""别名推送 session 映射存储测试。"""
 
 import asyncio
-import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from astrbot_plugin_hachikei_chunimai.storage import GroupConfigStore
+from astrbot_plugin_hachikei_chunimai.core.storage import GroupConfigStore
 
 
 def _make_store() -> GroupConfigStore:

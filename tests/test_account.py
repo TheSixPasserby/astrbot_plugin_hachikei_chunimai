@@ -1,12 +1,9 @@
-"""command.account AccountService 测试（fake store，不依赖 AstrBot）。"""
+"""command.account AccountService 测试。"""
 
 import asyncio
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from astrbot_plugin_hachikei_chunimai.command.account import AccountService, _user_key, _group_id
+from astrbot_plugin_hachikei_chunimai.commands.account import AccountService
+from astrbot_plugin_hachikei_chunimai.core.event import group_id as _group_id, user_key as _user_key
 
 
 class _UserStore:
@@ -28,26 +25,30 @@ class _UserStore:
 
 
 class _GroupStore:
-    def __init__(self): self.prober = {}
-    async def set_prober(self, game, prober, gid): self.prober[(game, gid)] = prober
-    def get_prober(self, game, gid=None): return self.prober.get((game, gid), "divingfish")
+    def __init__(self):
+        self.prober = {}
+
+    async def set_prober(self, game, prober, gid):
+        self.prober[(game, gid)] = prober
+
+    def get_prober(self, game, gid=None):
+        return self.prober.get((game, gid), "divingfish")
 
 
 def test_bind_qq_sets_store():
     us = _UserStore()
     svc = AccountService(us, _GroupStore(), {}, None)
-    assert svc._pending_oauth == {} and svc._pending_df == {}
+    assert not svc.has_pending_oauth("k") and not svc.has_pending_df("k")
     asyncio.run(us.set_qq("k", "12345"))
     assert us.get_qq("k") == "12345"
 
 
-def test_divingfish_token_validation_logic():
-    # try_df_token 的格式校验通过 fake event 太麻烦，这里只验证 service 状态隔离
+def test_divingfish_token_pending_lifecycle():
     svc = AccountService(_UserStore(), _GroupStore(), {}, None)
-    svc._pending_df["k"] = 9999999999
-    assert svc._pending_df.get("k") is not None
+    svc._pending_df.start("k", True, ttl_seconds=60)
+    assert svc.has_pending_df("k")
     svc._pending_df.pop("k")
-    assert svc._pending_df.get("k") is None
+    assert not svc.has_pending_df("k")
 
 
 def test_user_key_format():

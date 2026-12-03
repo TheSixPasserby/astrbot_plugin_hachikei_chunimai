@@ -1,229 +1,96 @@
 # Changelog
 
+## v0.5.2 (2026-11-27)
+
+### 视觉重塑（原创「棱镜晴空街机风」B50）
+- **原创艺术素材与矢量徽章体系**：新增 `render/assets/`（原创无文字/无版权晴空棱镜背景 `b50_bg.jpg` 与横幅 `b50_banner.jpg`，缺失时平滑渐变降级）与 `render/badges.py`（3x 超采样矢量绘制 11 档 DX Rating 框、段位徽章、`DX`/`STD` 制式胶囊、评级/FC/FS 立体徽章、5 星色阶 DX 星标及原创默认头像）
+- **5 列高分辨率卡片网格**：重塑 `render/b50.py`（`1800px` 宽 5 列卡片网格、`Best 35` + `Best 15` 磨砂统计横幅、左侧 7px 发光难度竖条、右侧封面柔和光晕、拆分大号达成率）
+- **顶部玩家名片与动态推分速查表**：左栏集成玩家真实头像（落雪头像 / QQ 头像，带缓存与默认头像兜底）、11 档 Rating 框、段位与牌子/称号、旧曲+新曲构成汇总；右栏按玩家当前 B35 地板自动选取相邻 5 个定数并高亮可提分格
+- **字体与数据扩展**：升级 `render/font.py` 修复 macOS 字体路径并新增圆润数字/徽章字体加载 `get_num_font()`；`data/unified.py` 与 `commands/mai_score.py` 接入 `max_dx_score` 与 `compute_dx_stars()`，更新 `tools/preview_b50.py` 全 50 曲预览工具
+
+## v0.5.1 (2026-11-27)
+
+### 新增与优化
+- **QQ 官方机器人指令面板自动注册**：新增 `clients/qqbot_panel.py`（`QQBotPanelClient` / `DEFAULT_QQBOT_COMMANDS`），在插件启动时自动读取 AstrBot 已启用的 `qq_official` / `qq_official_webhook` 适配器凭据，将 20 条常用命令幂等注册/更新至群聊（`group`）、单聊（`c2c`）、频道（`channel`）与频道私信（`dm`）的 `/v2/panels` 指令面板；新增 `enable_qqbot_cmd_sync` 配置开关与管理员手动强制同步命令 `qqpanel`（别名：`同步QQ指令`、`注册QQ指令`），并在 `插件状态` 中展示面板就绪状态
+- **AstrBot WebUI 指令描述补全**：为 `main.py` 全部 `@command` 入口方法补充简洁中文 docstring，方便指令管理面板展示
+
+## v0.5.0 (2026-11-26)
+
+### 架构重构（分层解耦）
+- 建立严格单向依赖的分层架构：`main.py` → `commands/` → `render/` → `data/` → `clients/` → `core/`
+- **`core/`**：新增统一基础设施层
+  - `core/logging.py`（统一 logger，消除 11 处重复 try/except 导入）
+  - `core/http.py`（`BaseHTTPClient` 统一 session/timeout/proxy/安全 JSON 解析）
+  - `core/event.py`（跨平台消息/群号/QQ提取与结果构造）
+  - `core/pending.py`（`PendingManager` 统一超时等待会话，自动取消旧任务与退出回收）
+  - `core/context.py`（`PluginRuntime` 集中管理子系统、readiness、双游戏 `CoverCache`、带 per-user 锁的落雪 token 刷新）
+  - `core/storage.py`（提取公共 JSON 原子读写，清理未用 `UserRecord` 死代码，`remove_lxns_token` 同步清理 refresh_token 与 expires_at）
+- **`clients/`**：收口 `divingfish.py`、`lxns.py`（抽取 OAuth/公共请求基元）、`qr_sync.py`、`cover.py`（复用长连接 ClientSession + 文件句柄安全关闭）
+- **`data/`**：收口 `unified.py`、`mai_data.py`（`MusicList`/`AliasList` O(1) 索引、`GuessManager` round_id 与任务生命周期、`add_local_alias`/`resolve_music`/`get_lxns_ds_map` 公开接口，删死代码 `filter_music`）、`chu_data.py`（定数表缓存）
+- **`render/`**：抽取 `render/board.py` 共享分表画布引擎合并 B50/B30 重复绘制代码，支持长曲名截断防重叠；`render/image_utils.py` 抽取 `crop_cover_fft` 并让 `pie_chart` 使用中文字体；`render/font.py` 支持包路径字体查找
+- **`commands/`**：从 `command/` 迁移并统一消费公开接口；`main.py` 瘦身至 ~440 行薄路由
+
+### Bug 修复
+- **严重**：修复 `NlpService.handle` 在群聊猜歌未命中时无条件 `return` 吞掉所有后续自然语言命令的问题
+- **严重**：修复 `mai_rise_score_handler` 落雪路径错调私有 `_user_get` 与未映射 4 位/5 位 ID 的问题
+- **严重**：补齐 `mailine`、`maitable`、`mairise`、`aliasadd`、`aliaslocal`、`aliasvote`、`aliastoggle` 英文主命令匹配，开关命令未指明状态时返回用法提示
+- 修复 `mai_ginfo_handler` 在无分布数据时触发 `UnboundLocalError: b64` 的问题，并去除对绑定账号的误要求
+- 修复 `mai_b50_handler` Markdown 回退硬编码 `【DX】` 标签、除零风险及 `lxns_mai_minfo_handler` 5 位 ID 未转 4 位的问题
+- 修复 `AccountService` 取消共享 `_pending_df_message` 竞态、`account_status` 漏判水鱼 token
+- 修复 `mai_guess.py` 重复 FFT 裁切与双“的”文案，接入 `enable_guess_game` 全局开关与轮次隔离
+- 修复 `AliasPushService` 忽略 `http_proxy` 及非数字 `sender_id` 崩溃的问题
+- `commands/help.py` 改为由 `HELP_SECTIONS` 单一数据源动态生成文本帮助
+
+### 查分器 API 合规化与过时逻辑修复
+- **水鱼现代端点接入**：`clients/divingfish.py` 新增 `POST /player/record`、`GET /player/records`（支持 `Import-Token` / `OAuth Bearer`）；已绑定水鱼 Token 的 `minfo` 与版牌进度优先走现代接口，不再强依赖废弃的 `developer-token`
+- **水鱼封面 5 位补零与格式兜底**：`clients/cover.py` 对不足 5 位曲目 ID 自动补零（`{id:05d}`）并增加 `.jpg` 回退，修复短 ID 封面下载失败
+- **升级 maimai DX 现行 Rating 算法**：`MusicDataManager.compute_ra` 改为现行乘数公式（含 CiRCLE +1 AP 奖励），解决「推分建议」与查分器量纲不一致问题
+- **修正版牌版本映射与判定规则**：更新 `_VERSION_MAP`（映射国服 `舞萌DX` ~ `舞萌DX 2026`、补全 `CiRCLE`/`丸`/`镜`）及 `_check_plate_rank`（极=FC、将=100%、神=AP、舞舞=FDX）
+- **落雪 API 合规修复**：
+  - `lxns_mai_minfo_handler` 开发者路径改调 `/bests` 并补传 `song_type`，`chu_minfo_handler` 改从 `/scores` 匹配，支持展示单曲多难度成绩
+  - `lxns_id_to_df` 按 `song_type` 区分 Standard（不加 10000）与 DX（+10000），落雪别名加载同步覆盖标准谱与 DX 谱
+  - OAuth `oauth_exchange` / `oauth_refresh` 读取服务端 `expires_in` 动态计算过期时间，新增 `lxns_redirect_uri` 配置项
+  - 落雪 `403` 隐私权限映射为 `UserDisabledQueryError`，新增 `LxnsAPI.mai_ap_bests()`（AP50）
+
+### 文档与测试
+- 新增 `docs/ARCHITECTURE.md`（替代过时的 `docs/CODE_AUDIT.md`）
+- 升级测试夹具与全套测试，新增 `tests/test_refactor_regressions.py`
+
 ## v0.4.1 (2026-10-06)
 
 ### 修复（第二轮架构收口）
 - **P0 凭据串线**：移除 `LxnsAPI._user_token` 共享可变状态，改为显式 `access_token` 传参。
-  原实现用 save/restore 模式临时改共享成员，异步并发下存在跨用户凭据串线风险
-  （OAuth token 尤其敏感）
-  - `LxnsAPI._user_get` / `mai_user_player` / `mai_user_scores` / `chu_user_player` /
-    `chu_user_scores` 新增 `access_token` 参数
-  - 落雪 handler（chu_b30 / chu_minfo / lxns_mai_b50 / lxns_mai_minfo）新增 `lxns_token` 参数
-  - `main.py` 去掉 save/restore，改为显式传 token
-- **P1 跨模块摸 private**：`MusicDataManager` 新增 `cover_dir` / `lxns` / `data_dir` property，
-  消除 `_data_dir` / `_lxns` 跨模块访问
-- **重复 decorator**：删除 `_on_message` 上重复的 `@event_message_type`
-- **terminate 资源泄漏**：`AliasPushService.stop()` 补 `await task`；`main.terminate()` 补
-  `_qr_sync.close()`
+- **P1 跨模块摸 private**：`MusicDataManager` 新增 `cover_dir` / `lxns` / `data_dir` property。
+- **重复 decorator**：删除 `_on_message` 上重复的 `@event_message_type`。
+- **terminate 资源泄漏**：`AliasPushService.stop()` 补 `await task`；`main.terminate()` 补 `_qr_sync.close()`。
 
 ### 新增
-- 恢复 CI（`.github/workflows/ci.yml`）：Python 3.11/3.12 跑 pytest + 插件 AST smoke check
-- `tests/test_credential_isolation.py`：5 个用例，锁定 token 不共享
+- 恢复 CI（`.github/workflows/ci.yml`）与 `tests/test_credential_isolation.py`。
 
 ## v0.4.0 (2026-10-06)
 
 ### 重构
-- 下沉 `_on_message` 的自然语言路由（126 行正则匹配）到 `command/nlp.py` 的
-  `NlpService`；`main.py` 仅保留 pending 监听（OAuth / 水鱼 Token / SGID）与薄委托
-- `main.py` 1040 → 949 行，清理 14 个不再使用的 handler 导入
-
-### 清理
-- 删除两个死代码：
-  - `alias_global_push_handler`（空壳，回"已更新"但无任何持久化）
-  - `mai_level_achievement_list_handler`（功能完整但从未接路由，模型字段已核对可用）
-
-### 新增
-- `tests/test_nlp_service.py`：4 个用例，锁定 NlpService 结构与 main 委托关系
+- 下沉 `_on_message` 的自然语言路由到 `command/nlp.py` 的 `NlpService`。
+- 删除两个死代码：`alias_global_push_handler`、`mai_level_achievement_list_handler`。
 
 ## v0.3.2 (2026-10-06)
 
 ### 新增
-- **`解绑QQ` 命令**（alias：`解绑QQ号`）——此前只有 `解绑落雪` / `解绑水鱼`，
-  缺 QQ 解绑，且 `storage.UserStore` 也没有 `remove_qq`
-  - `storage.py`：新增 `remove_qq()`（带锁，记录为空时清理条目）
-  - `command/account.py`：`AccountService.unbind_qq()`，解绑后提示仍可用的其他查分器
-  - `main.py`：注册 `unbindqq` 命令
-  - 账号状态页绑定指引补上 `解绑QQ`
-
-### 修复
-- `command/account.py` 模块文档声称支持「绑定/解绑 QQ」，实际并无解绑 QQ 的实现
-
-### 新增
-- `tests/test_unbind_qq.py`：8 个用例
+- **`解绑QQ` 命令**（alias：`解绑QQ号`）与 `UserStore.remove_qq()`。
 
 ## v0.3.1 (2026-10-06)
 
 ### 新增
-- **水鱼 Import-Token 直接查分**：`b50` / `minfo` / `ginfo` / 牌桌进度 / 等级进度 / 推分
-  支持用已绑定的水鱼 Import-Token 查询，不再强制要求绑定 QQ
-  （`query_user_b50` 凭据优先级：Import-Token > QQ > 用户名）
-
-### 修复
-- **未绑定时给出可执行指引**：原先直接输出「用户不存在。」让用户手足无措。
-  现在 b50 / minfo / ginfo / mairise 未绑定任何凭据时输出 `_BIND_HINT`，
-  列出 `绑定QQ` / `绑定水鱼` / `绑定落雪` / `绑定账号`
-- 查分器类错误文案补充下一步命令（`UserNotExistsError` / `UserNotFoundError` /
-  `TokenNotFoundError`）
-- 日志字段 `has_token` → `has_lxns_token` + `has_df_token`，避免把落雪 token
-  误读成水鱼 token（此前排查「绑定水鱼后 b50 报用户不存在」时被误导）
-- 封面下载失败 701/451（该歌曲水鱼侧无封面）从 WARN 降为 DEBUG，不再刷日志噪音
-
-### 新增
-- `tests/test_df_token_query.py`：10 个用例，含 AST 作用域校验（防 df_token 未定义）
+- **水鱼 Import-Token 直接查分**与未绑定可执行指引 `_BIND_HINT`。
 
 ## v0.3.0 (2026-10-06)
 
 ### 依赖
-- maimai-py `1.4.3` → `1.6.0`（maimai-ffi 0.7.0 → 0.7.1）
+- maimai-py `1.4.3` → `1.6.0`（适配 DivingFish OAuth 与 `describe_error()` 惰性加载）。
 
-### 破坏性变更适配
-- maimai-py 1.6.0 移除 `DivingFishProvider` 的 `developer_token` 参数，改用账号 OAuth：
-  - `QRSyncService` 构造参数 `df_dev_token` → `df_client_id` / `df_client_secret`
-  - 未配置 OAuth 凭据时退回无参构造，**Import-Token 同步路径不受影响**
-  - `main.py` 相应改为读取新配置键
-- `_conf_schema.json` 新增 `divingfish_client_id` / `divingfish_client_secret`
-- `describe_error()` 补上新异常 `PlayerNotAuthorizedError` / `RateLimitError` 中文提示
+## v0.2.0 – v0.2.10 (2026-06-02 – 2026-10-05)
 
-### 修复
-- `describe_error()` 在 `_imports` 尚未加载时会把所有异常退化成原始消息
-  （异常可能早于任何 client 调用出现，如二维码阶段失败），改为惰性加载
-
-### 新增
-- `tests/test_qr_sync_migration.py`：锁定 1.6.0 迁移结果（10 个用例）
-
-## v0.2.10 (2026-10-05)
-
-### 修复
-- **插件无法加载**：`_get_lxns_token` / `_get_qq` 在 v0.2.7 拆分 `command/account.py` 时被误删，
-  但 `main.py` 内仍有 13 处调用，导致加载阶段直接抛
-  `AttributeError: 'MaiChuPlugin' object has no attribute '_get_lxns_token'`。已恢复两个方法。
-
-### 新增
-- `tests/test_plugin_load.py`：用最小 AstrBot 桩件真实 import + 实例化 `MaiChuPlugin`，
-  并用 AST 静态校验 `main.py` 中所有 `self.*` 均有定义，防止同类回归。
-
-## v0.2.9 (2026-10-03)
-
-### 重构
-- 从 `main.py` 拆出同步数据到 `command/sync.py`（`SyncService`）
-- `syncdata` 命令与 SGID 等待状态下沉到 service
-- 清理 `main.py` 未使用导入（`asyncio`）
-- `main.py` 1003 → 924 行
-
-### 清理
-- 删除 GitHub Actions CI workflow（`.github/workflows/ci.yml`）与 `pytest.ini`
-
-## v0.2.8 (2026-10-03)
-
-### 重构
-- 从 `main.py` 拆出管理命令到 `command/admin.py`（`AdminService`）
-- 切换游戏/查分器/别名源、群功能开关、数据更新、插件状态下沉到 service
-- 清理 `main.py` 未使用常量（`VALID_GAMES`、`GAME_LABELS`）
-- `main.py` 1171 → 1003 行
-
-## v0.2.7 (2026-10-03)
-
-### 重构
-- 从 `main.py` 拆出账号绑定到 `command/account.py`（`AccountService`）
-- 绑定相关 pending 状态（OAuth 密钥 / 水鱼 Token）从 main 迁移到 service
-- 命令方法变为薄委托，`main.py` 1436 → 1171 行
-
-## v0.2.6 (2026-10-03)
-
-### 重构
-- 从 `main.py` 拆出趣味功能到 `command/fun.py`（今日运势 / mai什么 / 随机选歌）
-- 清理 `main.py` 未使用的导入（`get_platform_adapter_name`、`MaimaiError`、`describe_error`）
-
-## v0.2.5 (2026-10-03)
-
-### 新增
-- CHUNITHM B30 图片渲染 `render/b30.py`（Best 30 / Selection 10 / New Best 20）
-- `cover.py` 支持 CHUNITHM 封面源（Lxns jacket，`static/cover_chu`）
-- B30 图片优先发送，渲染失败自动回退 Markdown
-- 本地预览工具 `tools/preview_b30.py`
-
-## v0.2.4 (2026-10-03)
-
-### 新增
-- 统一成绩模型 `unified.py`（DivingFish / Lxns maimai / CHUNITHM → `UnifiedScore`）
-- 封面永久缓存 `cover.py`（并发限制、DX/SD ID fallback、失败占位图、代理支持）
-- maimai B50 图片渲染 `render/b50.py`（水鱼 / 落雪两个查分器共用）
-- B50 图片优先发送，渲染失败自动回退 Markdown 文本
-- 本地预览工具 `tools/preview_b50.py`
-
-## v0.2.3 (2026-10-03)
-
-### 修复
-- 帮助图 emoji 全部显示为方框（Pillow 用 CJK 字体渲染彩色 emoji 无字形）
-
-### 新增
-- `render/emoji.py`：emoji → 单色符号回退（渲染图片前统一转换）
-
-## v0.2.2 (2026-06-06)
-
-### 修复
-- 水鱼 Token 绑定失效（@mention 混入文本导致验证失败）
-- bot 自身消息触发 token 监听
-- `_df_bind_and_switch` async generator 不能 await
-- QQ 提取崩溃（`qq_official` 不是数字）
-- 推分建议用错查分器（现在按 `更改查分器` 设置走）
-- 定数表改用 Markdown 格式 + 难度列
-
-### 清理
-- 删除 `image_utils.py` 中 6 个未使用函数
-- 删除 `api_client.py` 中 `MaiCover`、`qqlogo`
-- 核心路由加日志（B50/minfo/sync/oauth）
-
-## v0.2.1 (2026-06-02)
-
-### 修复
-- async generator 不能 await（_try_df_token）
-- QQ 提取崩溃（table handler 中 int(at_targets[0])）
-- 推分建议支持 Lxns API
-- 定数表 Markdown 格式
-
-## v0.2.0 (2026-06-02)
-
-### 重构
-- `chunithm.py` → `chu_score.py`，命名统一
-- 文件重命名：`music_data.py` → `mai_data.py`、`chunithm_data.py` → `chu_data.py`
-- 所有 maimai handler 加 `mai_` 前缀（`b50_handler` → `mai_b50_handler` 等）
-- 配置键重命名：`maimaidxtoken` → `mai_divingfish_token`、`maimai_http_proxy` → `http_proxy`
-- 命令中文化：`绑定QQ`、`更改游戏 舞萌/中二`、`绑定落雪`、`绑定水鱼`、`同步数据`
-- `MaimaiPlugin` → `MaiChuPlugin`
-
-### 新增
-- SGWCMAID 二维码同步（maimai-py）
-- 落雪 OAuth 授权绑定（refresh_token 自动续期）
-- 水鱼 Import-Token 绑定（5 分钟监听模式）
-- `绑定账号` 命令查看绑定状态
-- `解绑落雪` / `解绑水鱼` 命令
-- `同步数据 水鱼/落雪` 命令
-- `ahelp` / `管理帮助` 管理员命令菜单
-- 插件重载时自动验证落雪 token 有效性
-- CHUNITHM 别名查询
-- 别名数据源可配置（舞萌/中二分别设置）
-- 帮助菜单动态页眉（显示当前查询游戏）
-
-### 修复
-- CHUNITHM Rating 公式修正（CHUNITHM NEW+ 标准）
-- CHUNITHM 评级阈值修正（SSS+ 1009000）
-- `chu_rating` 截断到小数点后两位（街机行为）
-- Lxns API 公共接口去除错误的认证头
-- `find_by_id` 非数字输入不再崩溃
-- guess solve handler `return` 位置修复
-- `CHU_CLEAR_LABELS` 导入缺失修复
-
-### 代码清理
-- 删除机厅功能（arcade_data.py、command/arcade.py）
-- 删除未使用的模型（TableData、PlanInfo、RiseScore）
-- 删除未使用的函数（format_ts、require_qq）
-- 删除未使用的导入（UserInfo、achievements_label、MaimaiError）
-- 修复 storage.py 中重复的 `import time`
-- 修复 main.py 中重复的 `import re`
-- 删除空的 chunithm TODO 死代码
-- 删除 sync.bat、static/config.json、tests/
-- 更新 README（标注半成品状态）
+- 统一成绩模型、封面缓存、B50/B30/帮助图渲染、SGWCMAID 二维码同步、落雪 OAuth、模块拆分与加载烟测。
 
 ## v0.1.0 (2026-05-31)
 

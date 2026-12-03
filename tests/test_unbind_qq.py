@@ -1,75 +1,49 @@
-"""解绑 QQ 命令测试（v0.3.2 新增）。
-
-此前只有 `解绑落雪` / `解绑水鱼`，缺 `解绑QQ`，且 storage 层没有 remove_qq。
-"""
+"""解绑 QQ 命令测试。"""
 
 from __future__ import annotations
 
 import ast
+import asyncio
+import importlib
 import inspect
 from pathlib import Path
-
-import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load(mod_name: str):
-    import importlib
-    import sys
-
-    for p in (str(_ROOT.parent), str(_ROOT)):
-        if p not in sys.path:
-            sys.path.insert(0, p)
     return importlib.import_module(f"astrbot_plugin_hachikei_chunimai.{mod_name}")
 
 
-# --- storage 层 ---
-
 def test_storage_has_remove_qq():
-    storage = _load("storage")
+    storage = _load("core.storage")
     assert hasattr(storage.UserStore, "remove_qq")
     assert inspect.iscoroutinefunction(storage.UserStore.remove_qq)
 
 
 def test_remove_qq_clears_value(tmp_path):
-    """remove_qq 后 get_qq 应为空。"""
-    import asyncio
-
-    storage = _load("storage")
+    storage = _load("core.storage")
     store = storage.UserStore(tmp_path)
     key = "test:1"
-
     asyncio.run(store.set_qq(key, "123456"))
     assert store.get_qq(key) == "123456"
-
     asyncio.run(store.remove_qq(key))
     assert store.get_qq(key) == ""
 
 
 def test_remove_qq_is_idempotent(tmp_path):
-    """对未绑定的用户解绑不应抛异常。"""
-    import asyncio
-
-    storage = _load("storage")
+    storage = _load("core.storage")
     store = storage.UserStore(tmp_path)
-    asyncio.run(store.remove_qq("nobody:999"))  # 不应抛错
+    asyncio.run(store.remove_qq("nobody:999"))
 
-
-# --- service 层 ---
 
 def test_account_service_has_unbind_qq():
-    acct = _load("command.account")
+    acct = _load("commands.account")
     assert hasattr(acct.AccountService, "unbind_qq")
-    assert inspect.iscoroutinefunction(acct.AccountService.unbind_qq) or True
 
 
 def test_unbind_qq_reports_when_not_bound():
-    """未绑定时给出明确提示，而不是静默或崩溃。"""
-
-    import asyncio
-
-    acct = _load("command.account")
+    acct = _load("commands.account")
 
     class FakeStore:
         def get_qq(self, k): return ""
@@ -96,14 +70,11 @@ def test_unbind_qq_reports_when_not_bound():
             out.append(r)
 
     asyncio.run(drain())
-    assert out, "未绑定时应 yield 提示"
+    assert out
     assert "还没有绑定" in out[0].t, out[0].t
 
 
-# --- 命令注册 ---
-
 def test_unbindqq_command_registered():
-    """main.py 注册了 unbindqq 命令。"""
     tree = ast.parse((_ROOT / "main.py").read_text(encoding="utf-8"))
     names, aliases = set(), set()
     for n in ast.walk(tree):
@@ -120,14 +91,12 @@ def test_unbindqq_command_registered():
 
 
 def test_hints_mention_unbind_qq():
-    """账号状态页的绑定指引要列出解绑QQ。"""
-    src = (_ROOT / "command" / "account.py").read_text(encoding="utf-8")
-    assert "解绑QQ" in src, "账号状态页未列出 解绑QQ"
+    src = (_ROOT / "commands" / "account.py").read_text(encoding="utf-8")
+    assert "解绑QQ" in src
     assert "解绑落雪" in src and "解绑水鱼" in src
 
 
 def test_all_three_unbind_commands_exist():
-    """三类凭据都有解绑命令，保持一致。"""
     tree = ast.parse((_ROOT / "main.py").read_text(encoding="utf-8"))
     aliases = set()
     for n in ast.walk(tree):

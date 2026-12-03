@@ -14,8 +14,8 @@
   "mai_divingfish_token": {
     "type": "string",
     "default": "",
-    "description": "DivingFish 查分器 Token",
-    "hint": "在 diving-fish.com 个人设置中获取的 Developer Token"
+    "description": "DivingFish 开发者 Token（已废弃，仅兼容旧接口）",
+    "hint": "水鱼已全面废弃旧版开发者 Token 并转向 OAuth / Import-Token；若已有旧 Token 可留作兼容，否则建议引导用户使用 `绑定水鱼`"
   },
   "divingfish_client_id": {
     "type": "string",
@@ -46,6 +46,12 @@
     "default": true,
     "description": "启用猜歌功能",
     "hint": "关闭后群内无法使用猜歌和猜曲绘"
+  },
+  "enable_qqbot_cmd_sync": {
+    "type": "bool",
+    "default": true,
+    "description": "自动注册 QQ 官方机器人指令面板",
+    "hint": "启动时自动读取已启用的 qq_official 适配器凭据，将本插件 20 条常用命令同步至 QQ 官方指令面板（/v2/panels）"
   },
   "enable_alias_push": {
     "type": "bool",
@@ -112,5 +118,11 @@
     "default": "",
     "description": "落雪 OAuth 应用 Client Secret",
     "hint": "创建应用时获取，请妥善保管"
+  },
+  "lxns_redirect_uri": {
+    "type": "string",
+    "default": "urn:ietf:wg:oauth:2.0:oob",
+    "description": "落雪 OAuth 回调地址 (Redirect URI)",
+    "hint": "默认为 OOB 复制授权码方式（urn:ietf:wg:oauth:2.0:oob）；若在落雪后台登记了自定义回调 URI，请填写对应地址"
   }
 }

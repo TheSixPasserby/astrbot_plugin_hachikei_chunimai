@@ -1,9 +1,6 @@
-"""插件入口：注册、命令路由、生命周期管理。"""
+"""插件入口：注册、生命周期与命令薄委托路由。"""
 
 from __future__ import annotations
-
-import re
-import time
 
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.all import register
@@ -11,515 +8,276 @@ from astrbot.api.event import AstrMessageEvent, MessageEventResult
 from astrbot.api.event.filter import EventMessageType, command, event_message_type
 from astrbot.api.star import Context, Star, StarTools
 
-from .api_client import MaimaiAPI
-from .lxns_client import LxnsAPI
-from .chu_data import ChuDataManager
-from .command.chu_score import chu_b30_handler, chu_minfo_handler, chu_search_handler, chu_id_handler
-from .command.mai_score import lxns_mai_b50_handler, lxns_mai_minfo_handler
-from .command.alias import (
-    AliasPushService, alias_agree_handler, alias_apply_handler,
-    alias_local_apply_handler, alias_push_handler,
-    alias_status_handler, update_alias_handler,
+from .commands.account import AccountService
+from .commands.admin import AdminService
+from .commands.alias import (
+    AliasPushService,
+    alias_agree_handler,
+    alias_apply_handler,
+    alias_local_apply_handler,
+    alias_push_handler,
+    alias_status_handler,
+    update_alias_handler,
 )
-from .command.mai_guess import (
-    mai_guess_music_handler, mai_guess_pic_handler, mai_reset_guess_handler,
+from .commands.chu_score import chu_b30_handler, chu_id_handler, chu_minfo_handler, chu_search_handler
+from .commands.help import admin_help_handler, help_handler
+from .commands.mai_guess import mai_guess_music_handler, mai_guess_pic_handler, mai_reset_guess_handler
+from .commands.mai_score import (
+    lxns_mai_b50_handler,
+    lxns_mai_minfo_handler,
+    mai_b50_handler,
+    mai_ginfo_handler,
+    mai_minfo_handler,
+    mai_my_ranking_handler,
+    mai_ranking_handler,
+    mai_score_line_handler,
 )
-from .command.help import help_handler, admin_help_handler
-from .command.account import AccountService
-from .command.admin import AdminService
-from .command.sync import SyncService
-from .command.nlp import NlpService
-from .command.mai_score import (
-    mai_b50_handler, mai_ginfo_handler, mai_minfo_handler, mai_my_ranking_handler,
-    mai_ranking_handler, mai_score_line_handler,
-)
-from .command.mai_search import (
-    mai_query_by_id_handler, mai_search_artist_handler,
-    mai_search_base_handler, mai_search_bpm_handler, mai_search_charter_handler,
+from .commands.mai_search import (
+    mai_query_by_id_handler,
+    mai_search_artist_handler,
+    mai_search_base_handler,
+    mai_search_bpm_handler,
+    mai_search_charter_handler,
     mai_search_music_handler,
 )
-from .command.mai_table import (
-    mai_rating_table_handler, mai_rise_score_handler,
-)
-from .mai_data import MusicDataManager
-from .storage import GroupConfigStore, UserStore
-
+from .commands.mai_table import mai_rating_table_handler, mai_rise_score_handler
+from .commands.nlp import NlpService
+from .commands.sync import SyncService
+from .core.context import BIND_HINT, PluginRuntime
+from .core.event import is_self_message
 
 
 @register(
     "astrbot_plugin_hachikei_chunimai",
     "TheSixPasserby",
     "maimai DX / CHUNITHM 综合助手：查分、搜歌、猜歌、牌桌、别名。",
-    "0.4.1",
+    "0.5.2",
     "",
 )
 class MaiChuPlugin(Star):
     """maimai DX / CHUNITHM 综合助手插件。"""
 
-    # 未绑定任何查分凭据时的引导文案
-    _BIND_HINT = (
-        "⚠️ 还没有绑定任何查询方式，请先执行下面任一命令：\n"
-        "• `绑定QQ <你的QQ号>` — 按 QQ 号查分（最简单）\n"
-        "• `绑定水鱼` — 绑定水鱼 Import-Token，无需 QQ 即可查分\n"
-        "• `绑定落雪` — 授权落雪查分器\n"
-        "发送 `绑定账号` 可随时查看当前绑定状态与解绑命令。"
-    )
+    _BIND_HINT = BIND_HINT
 
     def __init__(self, context: Context, config: AstrBotConfig | dict) -> None:
         super().__init__(context)
         self.config = config if isinstance(config, dict) else {}
-
         data_dir = StarTools.get_data_dir(plugin_name="astrbot_plugin_hachikei_chunimai")
 
-        # 配置
-        self.bot_name: str = self.config.get("bot_name", "mai-bot")
-        self.enable_reply: bool = self.config.get("enable_reply", True)
-        self.timeout: int = self._int_config("request_timeout_seconds", 30)
-        self.http_proxy: str = self.config.get("http_proxy", "") or ""
+        self.rt = PluginRuntime(context, self.config, data_dir)
+        self.alias_push = AliasPushService(self.rt.api, self.config.get("alias_push_uuid", ""))
 
-        # 子系统
-        self.api = MaimaiAPI(timeout=self.timeout, http_proxy=self.http_proxy)
-        self.lxns = LxnsAPI(timeout=self.timeout, http_proxy=self.http_proxy)
-        self.user_store = UserStore(data_dir)
-        self.group_store = GroupConfigStore(data_dir)
-        self.music_data = MusicDataManager(self.api, data_dir)
-        self.chu_data = ChuDataManager(self.lxns, data_dir)
-        self.music_data_ready = False
-        self.chu_data_ready = False
-        self.alias_push = AliasPushService(self.api, self.config.get("alias_push_uuid", ""))
-        self._qr_sync = None  # QRSyncService，延迟初始化（需要 maimai-py）
+        self.account = AccountService(self.rt.user_store, self.rt.group_store, self.config, self.rt.lxns)
+        self.sync = SyncService(self.rt)
+        self.admin = AdminService(self.rt)
+        self.nlp = NlpService(self.rt)
 
-        # 账号绑定服务（封装 OAuth / 水鱼 Token 等待状态）
-        self.account = AccountService(self.user_store, self.group_store, self.config, self.lxns)
-        # 同步服务（封装 SGWCMAID 二维码同步）
-        self.sync = SyncService(
-            user_store=self.user_store,
-            get_qr_sync=lambda: self._qr_sync,
-            get_lxns_token=self._get_lxns_token,
-            user_key_of=self._user_key,
-            message=lambda event, text: MessageEventResult().message(text),
-        )
-        # 自然语言路由服务
-        self.nlp = NlpService(
-            api=self.api,
-            lxns=self.lxns,
-            music_data=self.music_data,
-            chu_data=self.chu_data,
-            is_group_disabled=self._is_group_disabled,
-            resolve_game=self._resolve_game,
-            get_qq=self._get_qq,
-            get_df_token=self._get_df_token,
-            get_lxns_token=self._get_lxns_token,
-            get_prober=self._get_prober,
-            user_key_of=self._user_key,
-            message=lambda event, text: MessageEventResult().message(text),
-        )
-        self.admin = AdminService(
-            user_store=self.user_store,
-            group_store=self.group_store,
-            config=self.config,
-            context=context,
-            music_data=self.music_data,
-            chu_data=self.chu_data,
-            get_qr_sync=lambda: self._qr_sync,
-            is_admin=self._is_admin,
-            group_id_of=self._group_id,
-            user_key_of=self._user_key,
-            message=lambda event, text: MessageEventResult().message(text),
-        )
-
-        # 管理员 ID
-        self.admin_ids: list[str] = []
-        try:
-            bot_config = context.get_config()
-            self.admin_ids = [str(a) for a in bot_config.get("admins_id", [])]
-        except Exception:
-            pass
-
-    def _int_config(self, key: str, default: int) -> int:
-        try:
-            return int(self.config.get(key, default))
-        except (ValueError, TypeError):
-            return default
+    # --- 生命周期 ---
 
     async def initialize(self) -> None:
-        """异步初始化：配置 API、加载数据。"""
-        token = self.config.get("mai_divingfish_token", "")
-        use_yuzuchan_proxy = bool(self.config.get("use_yuzuchan_proxy", False))
-        self.api.configure(token=token, use_proxy=use_yuzuchan_proxy)
-
-        # Lxns
-        lxns_key = self.config.get("lxns_dev_key", "")
-        self.lxns.configure(dev_key=lxns_key)
-
-        # 配置舞萌别名数据源
-        mai_alias_src = self.config.get("mai_alias_source", "yuzuchan")
-        self.music_data.configure_alias(source=mai_alias_src, lxns=self.lxns)
-
-        try:
-            await self.music_data.load_all()
-            self.music_data_ready = True
-        except Exception as e:
-            logger.error(f"加载歌曲数据失败: {e}")
-
-        try:
-            await self.chu_data.load_all()
-            self.chu_data_ready = True
-        except Exception as e:
-            logger.error(f"加载 CHUNITHM 数据失败: {e}")
-
-        # 启动别名推送
+        expired = await self.rt.initialize()
+        if expired:
+            self.account.mark_expired_tokens(expired)
         if self.config.get("enable_alias_push") and self.config.get("alias_push_uuid"):
-            await self.alias_push.start(self.context, self.group_store)
-
-        # 初始化二维码同步服务
-        try:
-            from .qr_sync import QRSyncService
-            proxy = self.http_proxy
-            # maimai-py 1.6.0：DivingFish 改为账号 OAuth（旧式开发者 Token 参数已移除）
-            df_client_id = self.config.get("divingfish_client_id", "")
-            df_client_secret = self.config.get("divingfish_client_secret", "")
-            self._qr_sync = QRSyncService(
-                timeout=self.timeout,
-                proxy=proxy,
-                df_client_id=df_client_id,
-                df_client_secret=df_client_secret,
-            )
-            logger.info("QR 同步服务已初始化（maimai-py）")
-        except Exception as e:
-            logger.warning(f"QR 同步服务初始化失败（maimai-py 未安装？）: {e}")
-
-        # 验证已绑定的落雪 token
-        await self._validate_lxns_tokens()
-
+            await self.alias_push.start(self.context, self.rt.group_store)
         logger.info("maimai DX / CHUNITHM 插件已加载")
 
-    async def _validate_lxns_tokens(self) -> None:
-        """插件重载时验证所有已绑定的落雪 token，尝试刷新后验证，仅 401 明确失效时清除。"""
-        all_tokens = self.user_store.get_all_lxns_tokens()
-        if not all_tokens:
-            return
-        logger.info(f"正在验证 {len(all_tokens)} 个落雪 token...")
-        client_id = self.config.get("lxns_client_id", "")
-        client_secret = self.config.get("lxns_client_secret", "")
-        expired = []
-        for user_key, token in all_tokens.items():
-            # access_token 15 分钟过期，先用 refresh_token 刷新
-            refresh_token = self.user_store.get_lxns_refresh_token(user_key)
-            if refresh_token and client_id and client_secret:
-                try:
-                    new_token, new_refresh = await self.lxns.oauth_refresh(
-                        refresh_token, client_id, client_secret
-                    )
-                    await self.user_store.set_lxns_token(
-                        user_key, new_token, new_refresh, expires_at=time.time() + 15 * 60
-                    )
-                    token = new_token
-                    logger.debug(f"落雪 token 已刷新 ({user_key})")
-                except Exception as e:
-                    logger.debug(f"落雪 token 刷新失败，尝试旧 token ({user_key}): {e}")
-
-            # 验证 token
-            try:
-                await self.lxns.oauth_get_player(token, "maimai")
-            except Exception as e:
-                err_str = str(e).lower()
-                if "401" in err_str or "unauthorized" in err_str or "invalid" in err_str:
-                    expired.append(user_key)
-                    await self.user_store.remove_lxns_token(user_key)
-                    logger.warning(f"落雪 token 失效 ({user_key}): {e}")
-                else:
-                    logger.debug(f"落雪 token 验证跳过（非认证错误）({user_key}): {e}")
-        if expired:
-            self.account._expired_tokens = set(expired)
-            logger.warning(f"落雪 token 失效 {len(expired)} 个，已自动清除")
-        else:
-            logger.info("所有落雪 token 验证通过")
-
     async def terminate(self) -> None:
-        """清理资源。"""
+        self.account.cancel_all()
+        self.sync.cancel_all()
         await self.alias_push.stop()
-        if self._qr_sync is not None:
-            try:
-                await self._qr_sync.close()
-            except Exception:
-                pass
-        await self.api.close()
-        await self.lxns.close()
+        await self.rt.close()
         logger.info("插件已卸载")
 
-    # --- 工具方法 ---
+    # --- 通用路由辅助 ---
 
     @staticmethod
     def _message(text: str) -> MessageEventResult:
         return MessageEventResult().message(text)
 
-    @staticmethod
-    def _user_key(event: AstrMessageEvent) -> str:
-        return f"{event.get_platform_name()}:{event.get_sender_id()}"
-
-    def _get_qq(self, event: AstrMessageEvent) -> int | None:
-        """获取用户的 QQ 号：优先从 @提及 获取，其次从绑定记录获取。"""
-        # 1. 尝试从 @提及 获取
-        try:
-            from astrbot.api.message_components import At
-            for comp in event.get_messages():
-                if isinstance(comp, At):
-                    return int(comp.qq)
-        except Exception:
-            pass
-        # 2. 从绑定记录获取
-        user_key = self._user_key(event)
-        qq = self.user_store.get_qq(user_key)
-        if qq and qq.isdigit():
-            return int(qq)
+    def _ready_error(self, game: str) -> str | None:
+        if game == "chunithm" and not self.rt.chu_ready():
+            return "⚠️ CHUNITHM 曲库未就绪，请稍后重试或让管理员更新数据。"
+        if game == "maimai" and not self.rt.music_ready():
+            return "⚠️ maimai 曲库未就绪，请稍后重试或让管理员更新数据。"
         return None
 
-    def _get_df_token(self, event: AstrMessageEvent) -> str:
-        """取水鱼 Import-Token（用于水鱼公开查分接口的 token 查询）。"""
-        try:
-            return self.user_store.get_divingfish_token(self._user_key(event)) or ""
-        except Exception:
-            return ""
+    async def _route_b50(self, event: AstrMessageEvent, game: str):
+        creds = await self.rt.resolve_credentials(event)
+        prober = self.rt.get_prober(event, "maimai") if game == "maimai" else "lxns"
+        logger.info(
+            f"[B50] game={game}, prober={prober}, qq={creds.qq}, "
+            f"has_lxns_token={bool(creds.lxns_token)}, has_df_token={bool(creds.df_token)}"
+        )
+        if not creds.has_any:
+            yield self._message(self._BIND_HINT)
+            return
+        if err := self._ready_error(game):
+            yield self._message(err)
+            return
+        if game == "chunithm":
+            async for r in chu_b30_handler(
+                event, self.rt.lxns, self.rt.chu_data,
+                qq=creds.qq, lxns_token=creds.lxns_token, cover_cache=self.rt.chu_covers,
+            ):
+                yield r
+        elif prober == "lxns":
+            async for r in lxns_mai_b50_handler(
+                event, self.rt.lxns, qq=creds.qq, music_data=self.rt.music_data,
+                lxns_token=creds.lxns_token, cover_cache=self.rt.mai_covers,
+            ):
+                yield r
+        else:
+            async for r in mai_b50_handler(
+                event, self.rt.api, self.rt.music_data,
+                qq=creds.qq, token=creds.df_token, cover_cache=self.rt.mai_covers,
+            ):
+                yield r
 
-    async def _get_lxns_token(self, event: AstrMessageEvent) -> str:
-        """获取用户的有效落雪 token：过期时才刷新，不无条件刷新。"""
-        user_key = self._user_key(event)
-        token = self.user_store.get_lxns_token(user_key)
-        if not token:
-            return ""
+    async def _route_minfo(self, event: AstrMessageEvent, game: str):
+        creds = await self.rt.resolve_credentials(event)
+        prober = self.rt.get_prober(event, "maimai") if game == "maimai" else "lxns"
+        logger.info(
+            f"[minfo] game={game}, prober={prober}, qq={creds.qq}, "
+            f"has_lxns_token={bool(creds.lxns_token)}, has_df_token={bool(creds.df_token)}"
+        )
+        if not creds.has_any:
+            yield self._message(self._BIND_HINT)
+            return
+        if err := self._ready_error(game):
+            yield self._message(err)
+            return
+        if game == "chunithm":
+            async for r in chu_minfo_handler(
+                event, self.rt.lxns, self.rt.chu_data, qq=creds.qq, lxns_token=creds.lxns_token
+            ):
+                yield r
+        elif prober == "lxns":
+            async for r in lxns_mai_minfo_handler(
+                event, self.rt.lxns, qq=creds.qq, music_data=self.rt.music_data, lxns_token=creds.lxns_token
+            ):
+                yield r
+        else:
+            async for r in mai_minfo_handler(
+                event, self.rt.api, self.rt.music_data, qq=creds.qq, token=creds.df_token
+            ):
+                yield r
 
-        # access_token 有效期内直接复用（提前 60s 预留缓冲），不刷新
-        expires_at = self.user_store.get_lxns_expires_at(user_key)
-        if expires_at and time.time() < expires_at - 60:
-            return token
-
-        # 过期/未知时用 refresh_token 换新 token
-        refresh_token = self.user_store.get_lxns_refresh_token(user_key)
-        if refresh_token:
-            client_id = self.config.get("lxns_client_id", "")
-            client_secret = self.config.get("lxns_client_secret", "")
-            if client_id and client_secret:
-                try:
-                    new_token, new_refresh = await self.lxns.oauth_refresh(
-                        refresh_token, client_id, client_secret
-                    )
-                    # Lxns access_token 有效期为 15 分钟
-                    new_expires = time.time() + 15 * 60
-                    await self.user_store.set_lxns_token(
-                        user_key, new_token, new_refresh, expires_at=new_expires
-                    )
-                    return new_token
-                except Exception as e:
-                    logger.debug(f"OAuth token 刷新失败，使用现有 token: {e}")
-
-        return token
-
-    @staticmethod
-    def _table_name(game: str) -> str:
-        """根据游戏返回表格名称：maimai -> B50, chunithm -> B30"""
-        return "B30" if game == "chunithm" else "B50"
-
-    def _group_id(self, event: AstrMessageEvent) -> str:
-        """跨平台获取群/频道 ID。"""
-        # 1. 标准方法
-        gid = event.get_group_id()
-        if gid:
-            return str(gid)
-        # 2. 直接读 message_obj 属性
-        try:
-            msg = event.message_obj
-            for attr in ("group_id", "channel_id", "group_openid"):
-                val = getattr(msg, attr, None)
-                if val:
-                    return str(val)
-        except Exception:
-            pass
-        # 3. QQ 官方 API fallback: session_id 就是 group_openid
-        try:
-            sid = event.session_id
-            if sid:
-                return str(sid)
-        except Exception:
-            pass
-        return ""
-
-    def _is_admin(self, event: AstrMessageEvent) -> bool:
-        return event.get_sender_id() in self.admin_ids
-
-    def _is_group_disabled(self, event: AstrMessageEvent) -> bool:
-        gid = self._group_id(event)
-        return bool(gid) and self.group_store.is_group_disabled(gid)
-
-    def _resolve_game(self, event: AstrMessageEvent) -> str:
-        """解析当前用户的查询游戏。优先级：个人设置 > 群默认 > maimai"""
-        user_key = self._user_key(event)
-        personal = self.user_store.get_game_mode(user_key)
-        if personal:
-            return personal
-        gid = self._group_id(event)
-        if gid:
-            return self.group_store.get_group_game_mode(gid)
-        return "maimai"
+    async def _run_mai_alias_cmd(self, event: AstrMessageEvent, handler, **kwargs):
+        if self.rt.is_group_disabled(event):
+            return
+        if self.rt.resolve_game(event) != "maimai":
+            yield self._message("CHUNITHM 别名功能暂未实现。")
+            return
+        async for r in handler(event, **kwargs):
+            yield r
 
     # ================================================================
+    # 账号 / 管理 / 帮助
+    # ================================================================
+
     @command("更改游戏", alias={"game", "切换游戏"})
     async def _switch_game(self, event: AstrMessageEvent):
+        """切换个人或群默认查询游戏（舞萌/中二）。"""
         async for r in self.admin.switch_game(event):
             yield r
 
     @command("switchprober", alias={"切换查分器", "更改查分器"})
     async def _switch_prober(self, event: AstrMessageEvent):
+        """切换当前群聊使用的 maimai 查分器（水鱼/落雪）。"""
         async for r in self.admin.switch_prober(event):
             yield r
 
-    def _get_prober(self, event: AstrMessageEvent, game: str) -> str:
-        return self.admin.get_prober(event, game)
-
-    # 绑定 QQ
-    # ================================================================
-
     @command("绑定QQ")
     async def _bind_qq(self, event: AstrMessageEvent):
+        """绑定用于查分的 QQ 号码。"""
         async for r in self.account.bind_qq(event):
             yield r
 
     @command("unbindqq", alias={"解绑QQ", "解绑QQ号"})
     async def _unbind_qq(self, event: AstrMessageEvent):
+        """解除已绑定的 QQ 号码。"""
         async for r in self.account.unbind_qq(event):
             yield r
 
     @command("bindlxns", alias={"绑定落雪"})
     async def _bind_lxns(self, event: AstrMessageEvent):
+        """绑定落雪查分器账号（OAuth 授权）。"""
         async for r in self.account.bind_lxns(event):
             yield r
 
     @command("unbindlxns", alias={"解绑落雪"})
     async def _unbind_lxns(self, event: AstrMessageEvent):
+        """解除已绑定的落雪查分器账号。"""
         async for r in self.account.unbind_lxns(event):
             yield r
 
     @command("binddf", alias={"绑定水鱼"})
     async def _bind_divingfish(self, event: AstrMessageEvent):
+        """绑定水鱼查分器 Import-Token。"""
         async for r in self.account.bind_divingfish(event):
             yield r
 
     @command("unbinddf", alias={"解绑水鱼"})
     async def _unbind_divingfish(self, event: AstrMessageEvent):
+        """解除已绑定的水鱼查分器凭据。"""
         async for r in self.account.unbind_divingfish(event):
             yield r
 
     @command("account", alias={"绑定账号", "账号状态", "我的绑定"})
     async def _account_status(self, event: AstrMessageEvent):
+        """查看当前账号的绑定状态与指引。"""
         async for r in self.account.account_status(event):
             yield r
 
-    # 帮助
-    # ================================================================
-
     @command("help", alias={"帮助"})
     async def _help(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查看插件完整指令帮助图与文本菜单。"""
+        if self.rt.is_group_disabled(event):
             return
-        current_game = self._resolve_game(event)
-        gid = self._group_id(event)
-        group_game = self.group_store.get_group_game_mode(gid) if gid else None
+        current_game = self.rt.resolve_game(event)
+        gid = self.rt.group_id(event)
+        group_game = self.rt.group_store.get_group_game_mode(gid) if gid else None
         async for r in help_handler(event, current_game, group_game):
             yield r
 
     @command("ahelp", alias={"管理帮助"})
     async def _admin_help(self, event: AstrMessageEvent):
-        if not self._is_admin(event):
+        """查看管理员专用指令帮助菜单。"""
+        if not self.rt.is_admin(event):
             return
         async for r in admin_help_handler(event):
             yield r
 
     @command("插件状态")
     async def _plugin_status(self, event: AstrMessageEvent):
+        """管理员查看各子系统与数据源就绪状态。"""
         async for r in self.admin.plugin_status(event):
             yield r
 
     @command("gametoggle", alias={"开启功能", "关闭功能", "maitoggle"})
     async def _toggle_maimai(self, event: AstrMessageEvent):
+        """管理员开启或关闭当前群的插件功能。"""
         async for r in self.admin.toggle_maimai(event):
             yield r
 
     @command("switchalias", alias={"更改别名源", "切换别名源"})
     async def _switch_alias_source(self, event: AstrMessageEvent):
+        """管理员切换歌曲别名数据源（水鱼/落雪）。"""
         async for r in self.admin.switch_alias_source(event):
             yield r
 
     @command("maiupdate", alias={"更新maimai数据"})
     async def _update_data(self, event: AstrMessageEvent):
+        """管理员手动刷新 maimai 与 CHUNITHM 曲库及别名。"""
         async for r in self.admin.update_data(event):
             yield r
 
-    # 统一查分路由
-    # ================================================================
-
-    def _music_ready(self) -> bool:
-        return self.music_data_ready and len(self.music_data.music_list) > 0
-
-    def _chu_ready(self) -> bool:
-        return self.chu_data_ready and len(self.chu_data.songs) > 0
-
-    async def _route_b50(self, event: AstrMessageEvent, game: str) -> None:
-        """统一 B50/B30 路由。"""
-        user_token = await self._get_lxns_token(event)
-        qq = self._get_qq(event)
-        df_token = self._get_df_token(event)
-        prober = self._get_prober(event, "maimai") if game == "maimai" else "lxns"
-        logger.info(
-            f"[B50] game={game}, prober={prober}, qq={qq}, "
-            f"has_lxns_token={bool(user_token)}, has_df_token={bool(df_token)}"
-        )
-        if qq is None and not user_token and not df_token:
-            yield self._message(self._BIND_HINT)
-            return
-        if game == "chunithm" and not self._chu_ready():
-            yield self._message("⚠️ CHUNITHM 曲库未就绪，请稍后重试或让管理员更新数据。")
-            return
-        if game == "maimai" and not self._music_ready():
-            yield self._message("⚠️ maimai 曲库未就绪，请稍后重试或让管理员更新数据。")
-            return
-        if game == "chunithm":
-            async for r in chu_b30_handler(event, self.lxns, self.chu_data, qq=qq, lxns_token=user_token):
-                yield r
-        elif prober == "lxns":
-            async for r in lxns_mai_b50_handler(event, self.lxns, qq=qq, music_data=self.music_data, lxns_token=user_token):
-                yield r
-        else:
-            async for r in mai_b50_handler(event, self.api, self.music_data, qq=qq, token=df_token):
-                yield r
-
-    async def _route_minfo(self, event: AstrMessageEvent, game: str) -> None:
-        """统一 minfo 路由。"""
-        user_token = await self._get_lxns_token(event)
-        qq = self._get_qq(event)
-        df_token = self._get_df_token(event)
-        prober = self._get_prober(event, "maimai") if game == "maimai" else "lxns"
-        logger.info(
-            f"[minfo] game={game}, prober={prober}, qq={qq}, "
-            f"has_lxns_token={bool(user_token)}, has_df_token={bool(df_token)}"
-        )
-        if qq is None and not user_token and not df_token:
-            yield self._message(self._BIND_HINT)
-            return
-        if game == "chunithm" and not self._chu_ready():
-            yield self._message("⚠️ CHUNITHM 曲库未就绪，请稍后重试或让管理员更新数据。")
-            return
-        if game == "maimai" and not self._music_ready():
-            yield self._message("⚠️ maimai 曲库未就绪，请稍后重试或让管理员更新数据。")
-            return
-        if game == "chunithm":
-            async for r in chu_minfo_handler(event, self.lxns, self.chu_data, qq=qq, lxns_token=user_token):
-                yield r
-        elif self._get_prober(event, "maimai") == "lxns":
-            async for r in lxns_mai_minfo_handler(event, self.lxns, qq=qq, music_data=self.music_data, lxns_token=user_token):
-                yield r
-        else:
-            async for r in mai_minfo_handler(event, self.api, self.music_data, qq=qq, token=df_token):
-                yield r
+    @command("qqpanel", alias={"同步QQ指令", "注册QQ指令"})
+    async def _sync_qqbot_panel(self, event: AstrMessageEvent):
+        """管理员同步常用命令至 QQ 官方机器人指令面板。"""
+        async for r in self.admin.sync_qqbot_panel(event):
+            yield r
 
     # ================================================================
     # maimai 专属命令
@@ -527,35 +285,40 @@ class MaiChuPlugin(Star):
 
     @command("maib50")
     async def _mai_b50(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询舞萌 DX Best 50 成绩分表。"""
+        if self.rt.is_group_disabled(event):
             return
         async for r in self._route_b50(event, "maimai"):
             yield r
 
     @command("maiminfo")
     async def _mai_minfo(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询舞萌 DX 单曲个人游玩成绩。"""
+        if self.rt.is_group_disabled(event):
             return
         async for r in self._route_minfo(event, "maimai"):
             yield r
 
     @command("maiginfo")
     async def _mai_ginfo(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询舞萌 DX 单曲谱面全服统计详情。"""
+        if self.rt.is_group_disabled(event):
             return
-        qq = self._get_qq(event)
-        df_token = self._get_df_token(event)
-        if qq is None and not df_token:
-            yield self._message(self._BIND_HINT)
+        if err := self._ready_error("maimai"):
+            yield self._message(err)
             return
-        async for r in mai_ginfo_handler(event, self.api, self.music_data, qq=qq, token=df_token):
+        async for r in mai_ginfo_handler(event, self.rt.api, self.rt.music_data):
             yield r
 
     @command("mailine")
     async def _mai_scoreline(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """计算舞萌 DX 歌曲达成率容错分数线。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_score_line_handler(event, self.music_data):
+        if err := self._ready_error("maimai"):
+            yield self._message(err)
+            return
+        async for r in mai_score_line_handler(event, self.rt.music_data):
             yield r
 
     # ================================================================
@@ -564,378 +327,336 @@ class MaiChuPlugin(Star):
 
     @command("chub30", alias={"b30"})
     async def _chu_b30(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询中二节奏 Best 30 成绩分表。"""
+        if self.rt.is_group_disabled(event):
             return
         async for r in self._route_b50(event, "chunithm"):
             yield r
 
     @command("chuminfo")
     async def _chu_minfo(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询中二节奏单曲个人游玩成绩。"""
+        if self.rt.is_group_disabled(event):
             return
         async for r in self._route_minfo(event, "chunithm"):
             yield r
 
     @command("chusearch")
     async def _chu_search(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按曲名关键词搜索中二节奏歌曲。"""
+        if self.rt.is_group_disabled(event):
             return
-        if not self._chu_ready():
-            yield self._message("⚠️ CHUNITHM 曲库未就绪。")
+        if err := self._ready_error("chunithm"):
+            yield self._message(err)
             return
-        async for r in chu_search_handler(event, self.chu_data):
+        async for r in chu_search_handler(event, self.rt.chu_data):
             yield r
 
     @command("chuid")
     async def _chu_id(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按歌曲 ID 查询中二节奏歌曲详情。"""
+        if self.rt.is_group_disabled(event):
             return
-        if not self._chu_ready():
-            yield self._message("⚠️ CHUNITHM 曲库未就绪。")
+        if err := self._ready_error("chunithm"):
+            yield self._message(err)
             return
-        async for r in chu_id_handler(event, self.chu_data):
+        async for r in chu_id_handler(event, self.rt.chu_data):
             yield r
 
     # ================================================================
-    # 无前缀命令 — 检测游戏模式后路由，并输出提示
+    # 无前缀通用路由命令
     # ================================================================
 
     @command("b50")
     async def _b50(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询当前默认游戏的 Best 分表（舞萌 B50 / 中二 B30）。"""
+        if self.rt.is_group_disabled(event):
             return
-        game = self._resolve_game(event)
-        async for r in self._route_b50(event, game):
+        async for r in self._route_b50(event, self.rt.resolve_game(event)):
             yield r
 
     @command("minfo")
     async def _minfo(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询当前默认游戏的单曲个人成绩。"""
+        if self.rt.is_group_disabled(event):
             return
-        game = self._resolve_game(event)
-        async for r in self._route_minfo(event, game):
+        async for r in self._route_minfo(event, self.rt.resolve_game(event)):
             yield r
 
     @command("ginfo")
     async def _ginfo(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查询舞萌 DX 单曲谱面全服统计详情。"""
+        if self.rt.is_group_disabled(event):
             return
-        game = self._resolve_game(event)
-        if game == "chunithm":
+        if self.rt.resolve_game(event) == "chunithm":
             yield self._message("CHUNITHM 暂不支持 ginfo。")
-        else:
-            qq = self._get_qq(event)
-            df_token = self._get_df_token(event)
-            if qq is None and not df_token:
-                yield self._message(self._BIND_HINT)
-                return
-            async for r in mai_ginfo_handler(event, self.api, self.music_data, qq=qq, token=df_token):
-                yield r
+            return
+        if err := self._ready_error("maimai"):
+            yield self._message(err)
+            return
+        async for r in mai_ginfo_handler(event, self.rt.api, self.rt.music_data):
+            yield r
 
     @command("分数线")
     async def _scoreline(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """计算舞萌 DX 达成率容错分数线。"""
+        if self.rt.is_group_disabled(event):
             return
-        game = self._resolve_game(event)
-        if game == "chunithm":
+        if self.rt.resolve_game(event) == "chunithm":
             yield self._message("CHUNITHM 暂不支持分数线。")
-        else:
-            async for r in mai_score_line_handler(event, self.music_data):
-                yield r
+            return
+        if err := self._ready_error("maimai"):
+            yield self._message(err)
+            return
+        async for r in mai_score_line_handler(event, self.rt.music_data):
+            yield r
 
     @command("查歌")
     async def _search(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按曲名关键词搜索当前默认游戏的歌曲。"""
+        if self.rt.is_group_disabled(event):
             return
-        game = self._resolve_game(event)
-        if game == "chunithm":
-            if not self._chu_ready():
-                yield self._message("⚠️ CHUNITHM 曲库未就绪。")
-                return
-            async for r in chu_search_handler(event, self.chu_data):
-                yield r
-        else:
-            if not self._music_ready():
-                yield self._message("⚠️ maimai 曲库未就绪。")
-                return
-            async for r in mai_search_music_handler(event, self.music_data):
-                yield r
+        game = self.rt.resolve_game(event)
+        if err := self._ready_error(game):
+            yield self._message(err)
+            return
+        handler = chu_search_handler if game == "chunithm" else mai_search_music_handler
+        data_mgr = self.rt.chu_data if game == "chunithm" else self.rt.music_data
+        async for r in handler(event, data_mgr):
+            yield r
 
     @command("id")
     async def _query_id(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按歌曲 ID 查询当前默认游戏的歌曲详情。"""
+        if self.rt.is_group_disabled(event):
             return
-        game = self._resolve_game(event)
-        if game == "chunithm":
-            if not self._chu_ready():
-                yield self._message("⚠️ CHUNITHM 曲库未就绪。")
-                return
-            async for r in chu_id_handler(event, self.chu_data):
-                yield r
-        else:
-            if not self._music_ready():
-                yield self._message("⚠️ maimai 曲库未就绪。")
-                return
-            async for r in mai_query_by_id_handler(event, self.music_data):
-                yield r
-
-    # --- 排名（共用命令，根据游戏模式路由） ---
+        game = self.rt.resolve_game(event)
+        if err := self._ready_error(game):
+            yield self._message(err)
+            return
+        handler = chu_id_handler if game == "chunithm" else mai_query_by_id_handler
+        data_mgr = self.rt.chu_data if game == "chunithm" else self.rt.music_data
+        async for r in handler(event, data_mgr):
+            yield r
 
     @command("ranking", alias={"查看排名", "查看排行"})
     async def _ranking(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查看水鱼查分器舞萌 Rating 排行榜。"""
+        if self.rt.is_group_disabled(event):
             return
-        game = self._resolve_game(event)
-        if game == "maimai":
-            async for r in mai_ranking_handler(event, self.api):
+        if self.rt.resolve_game(event) == "maimai":
+            async for r in mai_ranking_handler(event, self.rt.api):
                 yield r
         else:
             yield self._message("CHUNITHM 暂无全局排行榜，请使用 `chub30` 查看个人 Rating 构成。")
 
     @command("myranking", alias={"我的排名"})
     async def _my_ranking(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查看个人在水鱼查分器的 Rating 排名。"""
+        if self.rt.is_group_disabled(event):
             return
-        qq = self._get_qq(event)
+        qq = self.rt.get_qq(event)
         if qq is None:
             yield self._message("⚠️ 未绑定 QQ 号，请先执行 `绑定QQ <你的QQ号>` 绑定。")
             return
-        game = self._resolve_game(event)
-        if game == "maimai":
-            async for r in mai_my_ranking_handler(event, self.api, qq=qq):
+        if self.rt.resolve_game(event) == "maimai":
+            async for r in mai_my_ranking_handler(event, self.rt.api, qq=qq):
                 yield r
         else:
             yield self._message("CHUNITHM 暂无全局排行榜，请使用 `chub30` 查看个人 Rating 构成。")
 
-    # --- 搜索（mai 前缀直接执行，无前缀走游戏模式） ---
+    # --- 搜索（mai 前缀） ---
 
     @command("maisearch")
     async def _mai_search(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按曲名关键词搜索舞萌 DX 歌曲。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_search_music_handler(event, self.music_data):
+        async for r in mai_search_music_handler(event, self.rt.music_data):
             yield r
 
     @command("maibase")
     async def _mai_base(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按定数或定数范围搜索舞萌 DX 歌曲。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_search_base_handler(event, self.music_data):
+        async for r in mai_search_base_handler(event, self.rt.music_data):
             yield r
 
     @command("maibpm")
     async def _mai_bpm(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按 BPM 或 BPM 范围搜索舞萌 DX 歌曲。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_search_bpm_handler(event, self.music_data):
+        async for r in mai_search_bpm_handler(event, self.rt.music_data):
             yield r
 
     @command("maiartist")
     async def _mai_artist(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按曲师名称搜索舞萌 DX 歌曲。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_search_artist_handler(event, self.music_data):
+        async for r in mai_search_artist_handler(event, self.rt.music_data):
             yield r
 
     @command("maicharter")
     async def _mai_charter(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按谱师名称搜索舞萌 DX 谱面。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_search_charter_handler(event, self.music_data):
+        async for r in mai_search_charter_handler(event, self.rt.music_data):
             yield r
 
     @command("maiid")
     async def _mai_id(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """按歌曲 ID 查询舞萌 DX 谱面详情。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_query_by_id_handler(event, self.music_data):
+        async for r in mai_query_by_id_handler(event, self.rt.music_data):
             yield r
 
-    # --- 猜歌（mai 前缀直接执行） ---
+    # --- 猜歌 ---
 
     @command("maiguess")
     async def _mai_guess(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """开始一局舞萌 DX 文字提示猜歌游戏。"""
+        if self.rt.is_group_disabled(event) or not self.rt.is_guess_enabled(event):
             return
-        gid = self._group_id(event)
-        if gid and not self.group_store.is_guess_enabled(gid):
-            return
-        async for r in mai_guess_music_handler(event, self.music_data):
+        async for r in mai_guess_music_handler(event, self.rt.music_data):
             yield r
 
     @command("maiguesspic")
     async def _mai_guess_pic(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """开始一局舞萌 DX 曲绘局部猜歌游戏。"""
+        if self.rt.is_group_disabled(event) or not self.rt.is_guess_enabled(event):
             return
-        gid = self._group_id(event)
-        if gid and not self.group_store.is_guess_enabled(gid):
-            return
-        async for r in mai_guess_pic_handler(event, self.music_data):
+        async for r in mai_guess_pic_handler(event, self.rt.music_data):
             yield r
 
     @command("maiguessreset")
     async def _mai_guess_reset(self, event: AstrMessageEvent):
-        async for r in mai_reset_guess_handler(event, self.music_data):
+        """强制结束当前群聊的猜歌对局。"""
+        async for r in mai_reset_guess_handler(event, self.rt.music_data):
             yield r
 
     @command("maiguesstoggle")
     async def _mai_guess_toggle(self, event: AstrMessageEvent):
-        if not self._is_admin(event):
-            yield self._message("需要管理员权限。")
-            return
-        text = event.get_message_str().strip()
-        enable = "开启" in text
-        group_id = self._group_id(event)
-        if not group_id:
-            yield self._message("此命令只能在群聊中使用。")
-            return
-        await self.group_store.toggle_guess(group_id, enable)
-        status = "开启" if enable else "关闭"
-        yield self._message(f"✅ 群猜歌功能已{status}。")
+        """管理员开启或关闭当前群的猜歌功能。"""
+        async for r in self.admin.toggle_guess(event):
+            yield r
 
-    # --- 牌桌（mai 前缀直接执行） ---
+    # --- 牌桌 ---
 
     @command("maitable")
     async def _mai_table(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """查看舞萌 DX 指定等级定数表。"""
+        if self.rt.is_group_disabled(event):
             return
-        async for r in mai_rating_table_handler(event, self.music_data):
+        async for r in mai_rating_table_handler(event, self.rt.music_data):
             yield r
 
     @command("mairise")
     async def _mai_rise(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
+        """根据个人成绩生成舞萌 DX 推分建议。"""
+        if self.rt.is_group_disabled(event):
             return
-        prober = self._get_prober(event, "maimai")
-        lxns_token = await self._get_lxns_token(event)
-        qq = self._get_qq(event)
-        df_token = self._get_df_token(event)
-        if qq is None and not lxns_token and not df_token:
+        prober = self.rt.get_prober(event, "maimai")
+        creds = await self.rt.resolve_credentials(event)
+        if not creds.has_any:
             yield self._message(self._BIND_HINT)
             return
-        async for r in mai_rise_score_handler(event, self.api, self.music_data, prober=prober, lxns=self.lxns, lxns_token=lxns_token, qq=qq, token=df_token):
+        async for r in mai_rise_score_handler(
+            event,
+            self.rt.api,
+            self.rt.music_data,
+            prober=prober,
+            lxns=self.rt.lxns,
+            lxns_token=creds.lxns_token,
+            qq=creds.qq,
+            token=creds.df_token,
+        ):
             yield r
 
-    # ================================================================
-    # 共用命令 — 别名（不加 mai 前缀，根据游戏模式路由）
-    # ================================================================
+    # --- 别名 ---
 
     @command("aliasupdate", alias={"更新别名库"})
     async def _update_alias(self, event: AstrMessageEvent):
-        if not self._is_admin(event):
+        """管理员手动刷新本地歌曲别名库。"""
+        if not self.rt.is_admin(event):
             yield self._message("需要管理员权限。")
             return
-        game = self._resolve_game(event)
-        if game == "maimai":
-            async for r in update_alias_handler(event, self.music_data):
+        if self.rt.resolve_game(event) == "maimai":
+            async for r in update_alias_handler(event, self.rt.music_data):
                 yield r
         else:
             yield self._message("CHUNITHM 别名功能暂未实现。")
 
     @command("aliasadd", alias={"添加别名", "增加别名", "增添别名", "添加别称"})
     async def _add_alias(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
-            return
-        game = self._resolve_game(event)
-        if game == "maimai":
-            async for r in alias_apply_handler(
-                event, self.api, self.music_data,
-                uuid=self.config.get("alias_push_uuid", ""),
-            ):
-                yield r
-        else:
-            yield self._message("CHUNITHM 别名功能暂未实现。")
+        """为舞萌 DX 歌曲提交新的公共别名投票。"""
+        async for r in self._run_mai_alias_cmd(
+            event, alias_apply_handler, api=self.rt.api, data_mgr=self.rt.music_data,
+            uuid=self.config.get("alias_push_uuid", ""),
+        ):
+            yield r
 
     @command("aliaslocal", alias={"添加本地别名", "添加本地别称"})
     async def _add_local_alias(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
-            return
-        game = self._resolve_game(event)
-        if game == "maimai":
-            async for r in alias_local_apply_handler(event, self.music_data):
-                yield r
-        else:
-            yield self._message("CHUNITHM 别名功能暂未实现。")
+        """添加仅在本插件本地生效的歌曲别名。"""
+        async for r in self._run_mai_alias_cmd(
+            event, alias_local_apply_handler, data_mgr=self.rt.music_data,
+        ):
+            yield r
 
     @command("aliasvote", alias={"同意别名", "同意别称"})
     async def _agree_alias(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
-            return
-        game = self._resolve_game(event)
-        if game == "maimai":
-            async for r in alias_agree_handler(event, self.api):
-                yield r
-        else:
-            yield self._message("CHUNITHM 别名功能暂未实现。")
+        """投票同意待审核的歌曲别名申请。"""
+        async for r in self._run_mai_alias_cmd(
+            event, alias_agree_handler, api=self.rt.api,
+        ):
+            yield r
 
     @command("aliasstatus", alias={"当前投票", "当前别名投票", "当前别称投票"})
     async def _alias_status(self, event: AstrMessageEvent):
-        if self._is_group_disabled(event):
-            return
-        game = self._resolve_game(event)
-        if game == "maimai":
-            async for r in alias_status_handler(event, self.api):
-                yield r
-        else:
-            yield self._message("CHUNITHM 别名功能暂未实现。")
+        """查看当前正在进行投票的歌曲别名。"""
+        async for r in self._run_mai_alias_cmd(
+            event, alias_status_handler, api=self.rt.api,
+        ):
+            yield r
 
     @command("aliastoggle", alias={"开启别名推送", "关闭别名推送"})
     async def _toggle_alias_push(self, event: AstrMessageEvent):
-        async for r in alias_push_handler(event, self.group_store):
+        """管理员开启或关闭当前群的别名变更推送。"""
+        async for r in alias_push_handler(event, self.rt.group_store):
             yield r
 
-    # ================================================================
-    # 同步数据（先发命令，再发二维码）
-    # ================================================================
+    # --- 同步数据 ---
 
     @command("syncdata", alias={"同步数据"})
     async def _sync_data(self, event: AstrMessageEvent):
+        """通过街机二维码同步成绩至水鱼或落雪查分器。"""
         async for r in self.sync.start(event):
             yield r
 
-    async def _try_sync_sgid(self, event: AstrMessageEvent, sgid: str = ""):
-        async for r in self.sync.try_sync_sgid(event, sgid):
-            yield r
-
-    # 正则匹配（不需要唤醒前缀）
-    # ================================================================
+    # --- 全局消息监听（pending + 自然语言路由） ---
 
     @event_message_type(EventMessageType.ALL)
     async def _on_message(self, event: AstrMessageEvent):
-        """全局消息处理：pending 监听 + 自然语言路由。"""
-        if self._is_group_disabled(event):
-            return
-        # 跳过机器人自身消息（避免 bot 回复触发监听）
-        try:
-            if event.get_sender_id() == event.get_self_id():
-                return
-        except AttributeError:
-            pass
-
-        # OAuth 密钥监听（5 分钟内直接发送密钥）
-        if self.account._pending_oauth.get(self._user_key(event)):
-            async for r in self.account.try_oauth_code(event):
-                yield r
+        if self.rt.is_group_disabled(event) or is_self_message(event):
             return
 
-        # 水鱼 Token 监听（5 分钟内直接发送 Token）
-        if self.account._pending_df.get(self._user_key(event)):
-            if await self.account.try_df_token(event):
-                msg = self.account._pending_df_message
-                if msg:
-                    yield self._message(msg)
-                    self.account._pending_df_message = None
-                return
+        handled = False
+        async for r in self.account.try_pending(event):
+            handled = True
+            yield r
+        if handled:
+            return
 
-        # 同步数据等待中的 SGWCMAID 检测
-        if self.sync.qr_sync and self.sync.has_pending(self._user_key(event)) and "SGWCMAID" in event.get_message_str().strip().upper():
-            from .qr_sync import extract_sgid
-            sgid = extract_sgid(event.get_message_str().strip())
-            if sgid:
-                async for r in self.sync.try_sync_sgid(event, sgid):
-                    yield r
-                return
+        async for r in self.sync.try_pending(event):
+            handled = True
+            yield r
+        if handled:
+            return
 
-        # 其余自然语言路由下沉到 NlpService
         async for r in self.nlp.handle(event):
             yield r

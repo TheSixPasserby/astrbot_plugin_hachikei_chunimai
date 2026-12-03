@@ -1,12 +1,11 @@
 """CoverCache 封面缓存测试（不真正联网）。"""
 
 import asyncio
-import sys
-from pathlib import Path
+from io import BytesIO
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from PIL import Image
 
-from astrbot_plugin_hachikei_chunimai.cover import CoverCache
+from astrbot_plugin_hachikei_chunimai.clients.cover import CoverCache
 
 
 def _make_cache(tmp_path, fetch_ok=True):
@@ -14,8 +13,6 @@ def _make_cache(tmp_path, fetch_ok=True):
 
     async def _fake_fetch(url):
         if fetch_ok:
-            from io import BytesIO
-            from PIL import Image
             buf = BytesIO()
             Image.new("RGB", (10, 10), (255, 0, 0)).save(buf, "PNG")
             return buf.getvalue()
@@ -29,14 +26,13 @@ def test_get_downloads_and_caches(tmp_path):
     cache = _make_cache(tmp_path)
     img = asyncio.run(cache.get(1234))
     assert img.size == (10, 10)
-    # 永久缓存已写入
     assert cache.path(1234).exists()
 
 
 def test_get_returns_placeholder_on_failure(tmp_path):
     cache = _make_cache(tmp_path, fetch_ok=False)
     img = asyncio.run(cache.get(9999))
-    assert img.size == (200, 200)  # 占位图
+    assert img.size == (200, 200)
 
 
 def test_get_many_preserves_order(tmp_path):
@@ -44,7 +40,6 @@ def test_get_many_preserves_order(tmp_path):
     ids = [100, 200, 300, 400, 500]
     imgs = asyncio.run(cache.get_many(ids))
     assert len(imgs) == 5
-    # 每个都缓存了
     for mid in ids:
         assert cache.path(mid).exists()
 
@@ -52,16 +47,21 @@ def test_get_many_preserves_order(tmp_path):
 def test_candidate_urls_dx_fallback(tmp_path):
     cache = _make_cache(tmp_path)
     urls = cache._candidate_urls(10123)
-    assert urls[0] == "https://www.diving-fish.com/covers/10123.png"
-    assert urls[1] == "https://www.diving-fish.com/covers/123.png"
-    # 无 lxns 时只有两个候选
-    assert len(urls) == 2
+    assert urls == [
+        "https://www.diving-fish.com/covers/10123.png",
+        "https://www.diving-fish.com/covers/00123.png",
+        "https://www.diving-fish.com/covers/10123.jpg",
+        "https://www.diving-fish.com/covers/00123.jpg",
+    ]
 
 
 def test_candidate_urls_std(tmp_path):
     cache = _make_cache(tmp_path)
     urls = cache._candidate_urls(834)
-    assert urls == ["https://www.diving-fish.com/covers/834.png"]
+    assert urls == [
+        "https://www.diving-fish.com/covers/00834.png",
+        "https://www.diving-fish.com/covers/00834.jpg",
+    ]
 
 
 def test_chunithm_candidate_urls(tmp_path):

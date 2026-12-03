@@ -1,29 +1,24 @@
 """unified 统一成绩模型测试。"""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from astrbot_plugin_hachikei_chunimai.unified import (
+from astrbot_plugin_hachikei_chunimai.data.unified import (
     UnifiedScore,
-    lxns_id_to_df,
     df_id_to_lxns,
+    from_chunithm,
     from_divingfish_chart,
     from_lxns_maimai,
-    from_chunithm,
+    lxns_id_to_df,
 )
 
 
 def test_lxns_df_id_mapping():
-    # 与代码库既有约定一致：Lxns 4 位 ID < 10000 → DivingFish 5 位 ID +10000
+    # DX 谱 4 位 ID < 10000 -> +10000；Standard 谱与落雪同号
     assert lxns_id_to_df(834) == 10834
-    assert lxns_id_to_df(123) == 10123
-    # 已经 >= 10000 的保持不变
+    assert lxns_id_to_df(123, song_type="dx") == 10123
+    assert lxns_id_to_df(834, song_type="standard") == 834
     assert lxns_id_to_df(10123) == 10123
-    # 反向
     assert df_id_to_lxns(10834) == 834
     assert df_id_to_lxns(10123) == 123
+    assert df_id_to_lxns(834) == 834
 
 
 def test_from_divingfish_chart():
@@ -57,7 +52,7 @@ def test_from_lxns_maimai():
         "dx_rating": 15, "rate": "sssp", "fc": "fcp", "fs": "fsdp",
     }
     u = from_lxns_maimai(s, ds=14.6)
-    assert u.music_id == 10123  # 123 -> +10000
+    assert u.music_id == 10123
     assert u.level_label == "RE:MASTER"
     assert u.ds == 14.6
     assert u.rating == 15.0

@@ -1,12 +1,10 @@
 """mai_data 纯函数测试：achievements_label / compute_ra / cross / in_or_equal。"""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from astrbot_plugin_hachikei_chunimai.mai_data import (
-    achievements_label, cross, in_or_equal, MusicDataManager,
+from astrbot_plugin_hachikei_chunimai.data.mai_data import (
+    MusicDataManager,
+    achievements_label,
+    cross,
+    in_or_equal,
 )
 
 
@@ -29,32 +27,37 @@ def test_achievements_label_thresholds():
 
 def test_compute_ra_basic():
     compute_ra = MusicDataManager.compute_ra
-    # 峰值 SSS+
-    assert compute_ra(13.6, 100.5) == 15  # 13.6 + 2.0 = 15.6 -> int 15
-    # SSS
-    assert compute_ra(13.6, 100.0) == 15  # 13.6 + 1.5 = 15.1 -> int 15
-    # SS+
-    assert compute_ra(13.6, 99.5) == 14  # 13.6 + 1.0 = 14.6 -> int 14
-    # SS
-    assert compute_ra(13.6, 99.0) == 14  # 13.6 + 0.5 = 14.1 -> int 14
-    # S+
-    assert compute_ra(13.6, 98.0) == 13  # 13.6 -> int 13
-    # S
-    assert compute_ra(13.6, 97.0) == 13  # 13.6 - 0.5 = 13.1 -> int 13
-    # AAA
-    assert compute_ra(13.6, 94.0) == 12  # 13.6 - 1.0 = 12.6 -> int 12
-    # 低分
-    assert compute_ra(13.6, 40.0) == 0
+    # 现行 maimai DX 单曲 Ra = floor(ds * min(ach, 100.5) / 100 * factor) (+1 if AP)
+    # 13.6 * 1.005 * 22.4 = 306.1632 -> 306
+    assert compute_ra(13.6, 100.5) == 306
+    # AP +1 奖励（CiRCLE 起）
+    assert compute_ra(13.6, 100.5, is_ap=True) == 307
+    # 封顶 100.5%
+    assert compute_ra(13.6, 101.0) == 306
+    # SSS: 13.6 * 1.0 * 21.6 = 293.76 -> 293
+    assert compute_ra(13.6, 100.0) == 293
+    # SS+: 13.6 * 0.995 * 21.1 = 285.5252 -> 285
+    assert compute_ra(13.6, 99.5) == 285
+    # SS: 13.6 * 0.99 * 20.8 = 280.0512 -> 280
+    assert compute_ra(13.6, 99.0) == 280
+    # S+: 13.6 * 0.98 * 20.3 = 270.5584 -> 270
+    assert compute_ra(13.6, 98.0) == 270
+    # S: 13.6 * 0.97 * 20.0 = 263.84 -> 263
+    assert compute_ra(13.6, 97.0) == 263
+    # AAA: 13.6 * 0.94 * 16.8 = 214.7712 -> 214
+    assert compute_ra(13.6, 94.0) == 214
+    # 低分 (<10% 返回 0)
+    assert compute_ra(13.6, 5.0) == 0
 
 
 def test_compute_ra_never_negative():
     compute_ra = MusicDataManager.compute_ra
-    assert compute_ra(5.0, 30.0) == 0
+    assert compute_ra(5.0, 5.0) == 0
     assert compute_ra(3.0, 0.0) == 0
+    assert compute_ra(-1.0, 100.0) == 0
 
 
 def test_cross_exact_match():
-    # checker 是难度列表，elem 是目标值
     ret, diffs = cross(["1", "2", "3", "4"], "3", [0, 1, 2, 3])
     assert ret is True
     assert diffs == [2]

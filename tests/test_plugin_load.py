@@ -1,13 +1,4 @@
-"""插件加载冒烟测试：复现生产环境 `MaiChuPlugin` 实例化路径。
-
-背景：commit 531ff7b（拆出 command/account.py）删除范围过大，把相邻的
-`_get_lxns_token` 与 `_get_qq` 一并误删，但 main.py 内仍有 13 处调用，
-导致插件在 AstrBot 加载阶段直接抛
-`AttributeError: 'MaiChuPlugin' object has no attribute '_get_lxns_token'`。
-
-纯函数测试无法覆盖此类「属性缺失」缺陷，因此这里用最小 AstrBot 桩件
-真实 import main.py 并实例化插件。
-"""
+"""插件加载冒烟测试：复现生产环境 `MaiChuPlugin` 实例化路径与命令注册完整性。"""
 
 from __future__ import annotations
 
@@ -20,11 +11,20 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
-_PARENT = _ROOT.parent
 
 
-def _install_astrbot_stubs() -> None:
-    """注册最小可用的 astrbot.* 桩件，避免依赖真实 AstrBot 安装。"""
+def _install_astrbot_stubs(tmp_dir: Path) -> None:
+    """若真实 astrbot 未安装，则注册最小可用的 astrbot.* 桩件。"""
+    try:
+        import astrbot.api  # noqa: F401
+        import astrbot.api.all  # noqa: F401
+        import astrbot.api.event  # noqa: F401
+        import astrbot.api.event.filter  # noqa: F401
+        import astrbot.api.star  # noqa: F401
+        import astrbot.api.message_components  # noqa: F401
+        return
+    except Exception:
+        pass
     if "astrbot.api" in sys.modules:
         return
 
@@ -61,7 +61,7 @@ def _install_astrbot_stubs() -> None:
     class StarTools:
         @staticmethod
         def get_data_dir(plugin_name=None):
-            data_dir = Path(__file__).parent / "_tmp_data"
+            data_dir = tmp_dir / "plugin_data"
             data_dir.mkdir(parents=True, exist_ok=True)
             return data_dir
 
@@ -102,12 +102,10 @@ def _install_astrbot_stubs() -> None:
 
 
 @pytest.fixture(scope="module")
-def plugin_cls():
-    """import main.py 并返回 MaiChuPlugin 类（真实加载路径）。"""
-    _install_astrbot_stubs()
-    for p in (str(_PARENT), str(_ROOT)):
-        if p not in sys.path:
-            sys.path.insert(0, p)
+def plugin_cls(tmp_path_factory):
+    """import main.py 并返回 MaiChuPlugin 类（使用临时数据目录，不污染工作区）。"""
+    tmp_dir = tmp_path_factory.mktemp("astrbot_stub")
+    _install_astrbot_stubs(tmp_dir)
 
     if "maimai_py" not in sys.modules:
         try:
@@ -116,48 +114,66 @@ def plugin_cls():
             sys.modules["maimai_py"] = types.ModuleType("maimai_py")
 
     import astrbot_plugin_hachikei_chunimai.main as main_mod
-
     return main_mod.MaiChuPlugin
 
 
 @pytest.fixture
-def plugin(plugin_cls):
-    """真实实例化一次插件（崩溃就发生在这里）。"""
+def plugin(plugin_cls, tmp_path, monkeypatch):
+    import astrbot_plugin_hachikei_chunimai.main as main_mod
     from astrbot.api.star import Context
 
-    return plugin_cls(Context(), {})
+    data_dir = tmp_path / "plugin_data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(
+        main_mod.StarTools,
+        "get_data_dir",
+        staticmethod(lambda plugin_name=None: data_dir),
+    )
+    try:
+        ctx = Context()
+    except TypeError:
+        ctx = object.__new__(Context)
+    return plugin_cls(ctx, {})
 
 
 def test_plugin_constructs(plugin):
-    """插件必须能实例化——生产崩溃点。"""
     assert plugin is not None
+    assert plugin.rt is not None
 
 
 @pytest.mark.parametrize(
     "attr",
     [
-        # 531ff7b 误删的两个方法
-        "_get_lxns_token",
-        "_get_qq",
-        # 其余 main.py 内被调用的 self.* 工具方法
-        "_user_key",
-        "_group_id",
-        "_resolve_game",
-        "_is_admin",
-        "_is_group_disabled",
-        "_table_name",
+        "rt",
+        "account",
+        "sync",
+        "admin",
+        "nlp",
+        "alias_push",
+        "_BIND_HINT",
         "_message",
+        "_ready_error",
+        "_route_b50",
+        "_route_minfo",
     ],
 )
-def test_helper_methods_exist(plugin, attr):
-    """防止再次出现「调用点还在、定义被误删」。"""
+def test_plugin_core_attributes_exist(plugin, attr):
     assert hasattr(plugin, attr), f"MaiChuPlugin 缺少 {attr}"
 
 
-def test_sync_service_gets_callable_lxns_token_getter(plugin):
-    """SyncService 构造时拿到的必须是可调用的 bound method（崩溃根因）。"""
-    assert callable(plugin.sync._get_lxns_token)
-    assert plugin.sync._get_lxns_token.__self__ is plugin
+def test_runtime_helpers_exist(plugin):
+    for attr in (
+        "get_lxns_token",
+        "get_qq",
+        "get_df_token",
+        "user_key",
+        "group_id",
+        "resolve_game",
+        "is_admin",
+        "is_group_disabled",
+        "is_guess_enabled",
+    ):
+        assert hasattr(plugin.rt, attr), f"PluginRuntime 缺少 {attr}"
 
 
 def test_self_attributes_all_resolve(plugin):
@@ -182,15 +198,8 @@ def test_self_attributes_all_resolve(plugin):
         elif isinstance(n, ast.AnnAssign):
             if isinstance(n.target, ast.Name):
                 defined.add(n.target.id)
-            elif (
-                isinstance(n.target, ast.Attribute)
-                and getattr(n.target.value, "id", "") == "self"
-            ):
+            elif isinstance(n.target, ast.Attribute) and getattr(n.target.value, "id", "") == "self":
                 defined.add(n.target.attr)
-        elif isinstance(n, (ast.For, ast.AsyncFor, ast.With, ast.AsyncWith)):
-            for t in ast.walk(n.target):
-                if isinstance(t, ast.Attribute) and getattr(t.value, "id", "") == "self":
-                    defined.add(t.attr)
 
     used = {
         n.attr
@@ -202,3 +211,33 @@ def test_self_attributes_all_resolve(plugin):
 
     missing = used - defined - {"context"}
     assert not missing, f"main.py 读取了未定义的 self 属性: {sorted(missing)}"
+
+
+def test_version_consistent_between_main_and_metadata():
+    """metadata.yaml 与 main.py @register 版本号必须一致。"""
+    meta = (_ROOT / "metadata.yaml").read_text(encoding="utf-8")
+    main_src = (_ROOT / "main.py").read_text(encoding="utf-8")
+    ver_line = next(l for l in meta.splitlines() if l.startswith("version:"))
+    version = ver_line.split(":", 1)[1].strip()
+    assert f'"{version}"' in main_src, f"main.py 未包含版本号 {version}"
+
+
+def test_expected_commands_registered():
+    """确保所有重构前的 49 个核心命令均已注册，无遗漏。"""
+    tree = ast.parse((_ROOT / "main.py").read_text(encoding="utf-8"))
+    names = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "command":
+            if n.args and isinstance(n.args[0], ast.Constant):
+                names.add(n.args[0].value)
+    expected = {
+        "更改游戏", "switchprober", "绑定QQ", "unbindqq", "bindlxns", "unbindlxns",
+        "binddf", "unbinddf", "account", "help", "ahelp", "插件状态", "gametoggle",
+        "switchalias", "maiupdate", "maib50", "maiminfo", "maiginfo", "mailine",
+        "chub30", "chuminfo", "chusearch", "chuid", "b50", "minfo", "ginfo", "分数线",
+        "查歌", "id", "ranking", "myranking", "maisearch", "maibase", "maibpm",
+        "maiartist", "maicharter", "maiid", "maiguess", "maiguesspic", "maiguessreset",
+        "maiguesstoggle", "maitable", "mairise", "aliasupdate", "aliasadd", "aliaslocal",
+        "aliasvote", "aliasstatus", "aliastoggle", "syncdata",
+    }
+    assert not (expected - names), f"缺少命令注册: {sorted(expected - names)}"

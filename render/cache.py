@@ -7,9 +7,11 @@ from pathlib import Path
 
 from PIL import Image
 
+_DEFAULT_CACHE_DIR = Path(__file__).resolve().parent.parent / "static/cache"
 
-def _cache_dir() -> Path:
-    return Path("static/cache")
+
+def _cache_dir(cache_dir: Path | None = None) -> Path:
+    return cache_dir if cache_dir is not None else _DEFAULT_CACHE_DIR
 
 
 def content_hash(*parts: str) -> str:
@@ -20,23 +22,24 @@ def content_hash(*parts: str) -> str:
     return h.hexdigest()[:16]
 
 
-def cache_path(key: str, suffix: str = "png") -> Path:
-    return _cache_dir() / f"{key}.{suffix}"
+def cache_path(key: str, suffix: str = "png", *, cache_dir: Path | None = None) -> Path:
+    return _cache_dir(cache_dir) / f"{key}.{suffix}"
 
 
-def load_cached(key: str) -> Image.Image | None:
-    p = cache_path(key)
+def load_cached(key: str, *, cache_dir: Path | None = None) -> Image.Image | None:
+    p = cache_path(key, cache_dir=cache_dir)
     if p.exists():
         try:
-            return Image.open(p).convert("RGBA")
+            with Image.open(p) as im:
+                return im.convert("RGBA")
         except OSError:
             return None
     return None
 
 
-def save_cache(img: Image.Image, key: str) -> Path:
-    d = _cache_dir()
+def save_cache(img: Image.Image, key: str, *, cache_dir: Path | None = None) -> Path:
+    d = _cache_dir(cache_dir)
     d.mkdir(parents=True, exist_ok=True)
-    p = cache_path(key)
+    p = cache_path(key, cache_dir=cache_dir)
     img.save(p)
     return p

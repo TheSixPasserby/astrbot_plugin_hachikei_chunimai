@@ -1,11 +1,6 @@
 """render.b30 图片渲染测试。"""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from astrbot_plugin_hachikei_chunimai.unified import UnifiedScore
+from astrbot_plugin_hachikei_chunimai.data.unified import UnifiedScore
 from astrbot_plugin_hachikei_chunimai.render.b30 import render_b30
 
 

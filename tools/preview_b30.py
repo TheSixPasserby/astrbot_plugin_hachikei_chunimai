@@ -8,19 +8,27 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 from pathlib import Path
 
-# 让项目作为包被导入（与测试 conftest 一致）
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(_ROOT.parent))
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
+if "astrbot_plugin_hachikei_chunimai" not in sys.modules:
+    spec = importlib.util.spec_from_file_location(
+        "astrbot_plugin_hachikei_chunimai",
+        _ROOT / "__init__.py",
+        submodule_search_locations=[str(_ROOT)],
+    )
+    if spec and spec.loader:
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["astrbot_plugin_hachikei_chunimai"] = mod
+        spec.loader.exec_module(mod)
 
 from PIL import Image, ImageDraw  # noqa: E402
 
-from astrbot_plugin_hachikei_chunimai.unified import UnifiedScore  # noqa: E402
+from astrbot_plugin_hachikei_chunimai.data.unified import UnifiedScore  # noqa: E402
 from astrbot_plugin_hachikei_chunimai.render.b30 import render_b30  # noqa: E402
 
 
@@ -46,8 +54,10 @@ def main() -> int:
     selections = [_make(900 + i, f"选择曲 {i}", 12.5, clear="hard", fc="alljustice") for i in range(1, 4)]
     new_bests = [_make(1000 + i, f"新谱 {i}", 15.0, clear="catastrophy", fc="alljusticecritical") for i in range(1, 3)]
 
-    covers = {s.music_id: _mock_cover((i * 31 % 200 + 55, i * 47 % 200 + 55, i * 53 % 200 + 55))
-              for i, s in enumerate(bests + selections + new_bests)}
+    covers = {
+        s.music_id: _mock_cover((i * 31 % 200 + 55, i * 47 % 200 + 55, i * 53 % 200 + 55))
+        for i, s in enumerate(bests + selections + new_bests)
+    }
 
     img = render_b30("示例玩家", 16.78, [("Best 30", bests), ("Selection 10", selections), ("New Best 20", new_bests)], covers)
     img.convert("RGB").save(out)

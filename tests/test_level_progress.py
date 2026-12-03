@@ -1,11 +1,6 @@
 """等级进度评价过滤（_rank_threshold）纯函数测试。"""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from astrbot_plugin_hachikei_chunimai.command.mai_table import _rank_threshold
+from astrbot_plugin_hachikei_chunimai.commands.mai_table import _rank_threshold
 
 
 def test_known_ranks():
