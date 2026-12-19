@@ -77,7 +77,7 @@ HELP_SECTIONS: dict[str, dict] = {
             {"cmd": "正则查歌 <表达式>", "alias": "regexsearch", "desc": "匹配曲名"},
             {"cmd": "版本查歌 <版本>", "alias": "versearch", "desc": "按版本搜索"},
             {"cmd": "条件搜索 <条件>", "alias": "filtersearch", "desc": "组合筛选"},
-            {"cmd": "maijacket <歌曲>", "alias": "封面", "desc": "曲绘和谱师"},
+            {"cmd": "maijacket / 中二封面", "alias": "封面", "desc": "双游戏高清曲绘和谱师"},
             {"cmd": "chusearch <关键词>", "alias": "—", "desc": "CHUNITHM 搜歌"},
             {"cmd": "chubase / chubpm", "alias": "中二定数/BPM", "desc": "中二定数与 BPM 查歌"},
             {"cmd": "chuartist / chucharter", "alias": "中二曲师/谱师", "desc": "中二曲师与谱师查歌"},
@@ -150,6 +150,7 @@ HELP_SECTIONS: dict[str, dict] = {
             {"cmd": "设置背景框 <ID>", "alias": "setframe", "desc": "分表背景框"},
             {"cmd": "设置主题 <名称>", "alias": "settheme", "desc": "切换分表主题"},
             {"cmd": "同步数据 <来源>", "alias": "syncdata", "desc": "扫描街机二维码"},
+            {"cmd": "maiping", "alias": "服务器状态", "desc": "查分器连通与延迟检测"},
         ],
     },
 }

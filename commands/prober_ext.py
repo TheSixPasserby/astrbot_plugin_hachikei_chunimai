@@ -45,6 +45,7 @@ from .collections import find_collection
 from .song_card import fitted_ds
 from .plate_catalog import find_plates
 from ..render.completion import CompletionItem, render_completion_table
+from ..render.dan import DanCourseCardData, DanTrackCard, render_dan_card
 from ..render.trend import TrendPoint, render_rating_trend
 from ..render.b50 import render_b50
 from ..render.b30 import render_b30
@@ -621,12 +622,28 @@ async def rating_trend_handler(event, rt):
 
 
 @guarded
-async def mai_jacket_handler(event, rt):
+async def mai_jacket_handler(event, rt, *, game=None):
     from .mai_search import _format_music_info
+    from .chu_score import _format_chu_song_detail
 
+    cmd = event.get_message_str().strip().lstrip("/").partition(" ")[0].lower()
+    if not game:
+        game = CHU if cmd in ("chujacket", "中二封面") else (MAI if cmd == "maijacket" else rt.resolve_game(event))
     arg = _arg(event)
     if not arg:
-        raise QueryError("用法：封面 <ID/歌名/别名>")
+        raise QueryError("用法：封面 <ID/歌名/别名>（中二可用 中二封面 <歌名/ID>）")
+    if game == CHU:
+        song = rt.chu_data.resolve_song(arg)
+        if not song:
+            raise QueryError("未找到匹配的 CHUNITHM 歌曲，请改用曲目 ID。")
+        charters = " / ".join(str(d.get("note_designer") or "-") for d in song.difficulties)
+        yield plain_result(event, _format_chu_song_detail(song) + f"\n谱师：{charters}")
+        try:
+            cover = await rt.chu_covers.get(int(song.id))
+            yield image_result(event, await asyncio.to_thread(image_to_base64, cover))
+        except Exception:
+            yield plain_result(event, "封面暂不可用。")
+        return
     m = rt.music_data.resolve_music(arg)[0]
     if not m:
         raise QueryError("未唯一匹配，请改用曲目 ID。")
@@ -731,6 +748,15 @@ def _bounds(name):
     return min(starts), round(high + (0.3 if high % 1 else 0.5), 1)
 
 
+def _find_course_music(music_list, title: str, is_dx: bool):
+    want = "DX" if is_dx else "SD"
+    exact = [m for m in music_list if m.title == title]
+    for m in exact:
+        if m.type.upper() == want:
+            return m
+    return exact[0] if exact else None
+
+
 @guarded
 async def dan_course_handler(event, rt):
     name = _arg(event)
@@ -742,22 +768,26 @@ async def dan_course_handler(event, rt):
     if name not in COURSES:
         raise QueryError("未知段位，请发送「段位表」查看列表。")
     low, high = _bounds(name)
+    hp, g, good, miss, heal = COURSES[name][0]
     lines = ["PRiSM PLUS · " + _rule(name), f"参考定数 {low:.1f} ~ {high:.1f}"]
     try:
         p = await _player(rt, event, MAI)
     except Exception:
         p = None
     found = []
-    for title, desc in COURSES[name][2]:
-        kind, diff, _ = desc.split()
+    track_cards: list[DanTrackCard] = []
+    for t_no, (title, desc) in enumerate(COURSES[name][2], 1):
+        kind, diff, lv_label = desc.split()
+        d_idx = DIFFICULTIES.index(diff)
+        is_dx = kind == "[DX]"
         s = (
             next(
                 (
                     s
                     for s in p.scores
                     if s.title == title
-                    and s.level_index == DIFFICULTIES.index(diff)
-                    and (s.type.lower() == "dx") == (kind == "[DX]")
+                    and s.level_index == d_idx
+                    and (s.type.lower() == "dx") == is_dx
                 ),
                 None,
             )
@@ -767,6 +797,24 @@ async def dan_course_handler(event, rt):
         if s:
             found.append(s)
         lines.append(f"{title} {desc}" + (f" · {s.achievements:.4f}%" if s else " · 无记录" if p else ""))
+        music = _find_course_music(rt.music_data.music_list, title, is_dx)
+        mid = int(music.id) if music else None
+        ds_val = float(music.ds[d_idx]) if music and 0 <= d_idx < len(music.ds) else None
+        track_cards.append(
+            DanTrackCard(
+                track_no=t_no,
+                song_id=mid,
+                title=title,
+                chart_type="DX" if is_dx else "SD",
+                diff_index=d_idx,
+                level_label=lv_label,
+                ds=ds_val,
+                achievements=s.achievements if s else None,
+                rate=s.rate if s else "",
+                fc=s.fc if s else "",
+            )
+        )
+    estimate = ""
     if p:
         estimate = (
             "记录不足"
@@ -778,6 +826,28 @@ async def dan_course_handler(event, rt):
             else "建议先练习最低分曲目"
         )
         lines.append("完走参考：" + estimate + "（无逐判定记录，无法精算扣血）")
+    covers_cache = getattr(rt, "mai_covers", None)
+    if covers_cache is not None and track_cards:
+        song_ids = [t.song_id for t in track_cards if t.song_id is not None]
+        cover_imgs = await covers_cache.get_many(song_ids) if song_ids else []
+        cover_map = dict(zip(song_ids, cover_imgs))
+        card = DanCourseCardData(
+            course_name=name,
+            hp=hp,
+            great=g,
+            good=good,
+            miss=miss,
+            heal=heal,
+            ds_range=f"{low:.1f} ~ {high:.1f}",
+            tracks=track_cards,
+            is_random=False,
+            player_name=p.name if p else "",
+            estimate=estimate,
+        )
+        pic = await render_image_async(render_dan_card, card, cover_map, label="段位认证卡片")
+        if pic:
+            yield image_result(event, pic)
+            return
     yield plain_result(event, "\n".join(lines))
 
 
@@ -795,6 +865,7 @@ async def random_dan_handler(event, rt, arg=None):
     if name not in COURSES:
         raise QueryError("未知模式，如 expert上级、紫上级、初段。")
     low, high = _bounds(name)
+    hp, g, good, miss, heal = COURSES[name][0]
     tracks = COURSES[name][2]
     diffs = (
         {DIFFICULTIES.index(x.split()[1]) for _, x in tracks}
@@ -807,15 +878,106 @@ async def random_dan_handler(event, rt, arg=None):
     for m in rt.music_data.music_list:
         for i, ds in enumerate(m.ds):
             if i in diffs and low <= ds <= high:
-                pool.setdefault(m.title, []).append(f"{m.id} {m.title} · {DIFFICULTIES[i]} {ds}")
+                lv_lbl = m.level[i] if i < len(m.level) else f"{ds:.1f}"
+                pool.setdefault(m.title, []).append((m, i, ds, lv_lbl))
     if len(pool) < 4:
         raise QueryError("曲库中符合条件的不同曲目不足 4 首。")
+    chosen = [random.choice(group) for group in random.sample(list(pool.values()), 4)]
+    covers_cache = getattr(rt, "mai_covers", None)
+    if covers_cache is not None:
+        track_cards = [
+            DanTrackCard(
+                track_no=t_no,
+                song_id=int(m.id),
+                title=m.title,
+                chart_type=m.type.upper() if getattr(m, "type", "") else "DX",
+                diff_index=i,
+                level_label=str(lv_lbl),
+                ds=float(ds),
+            )
+            for t_no, (m, i, ds, lv_lbl) in enumerate(chosen, 1)
+        ]
+        song_ids = [t.song_id for t in track_cards if t.song_id is not None]
+        cover_imgs = await covers_cache.get_many(song_ids) if song_ids else []
+        cover_map = dict(zip(song_ids, cover_imgs))
+        card = DanCourseCardData(
+            course_name=name,
+            hp=hp,
+            great=g,
+            good=good,
+            miss=miss,
+            heal=heal,
+            ds_range=f"{low:.1f} ~ {high:.1f}",
+            tracks=track_cards,
+            is_random=True,
+        )
+        pic = await render_image_async(render_dan_card, card, cover_map, label="随机段位卡片")
+        if pic:
+            yield image_result(event, pic)
+            return
     yield plain_result(
         event,
         _rule(name)
         + "\n"
-        + "\n".join(random.choice(group) for group in random.sample(list(pool.values()), 4)),
+        + "\n".join(f"{m.id} {m.title} · {DIFFICULTIES[i]} {ds}" for m, i, ds, _ in chosen),
     )
+
+
+_HEALTH_ENDPOINTS = (
+    ("水鱼查分器 (Diving-Fish)", "https://www.diving-fish.com/api/maimaidxprober/music_data"),
+    ("落雪 API (Lxns)", "https://maimai.lxns.net/api/v0/maimai/collection-genre/list"),
+    ("落雪素材 CDN", "https://assets2.lxns.net/maimai/plate/6117.png"),
+    ("柚子别名库 (Yuzuchan)", "https://www.yuzuchan.moe/api/maimaidx/maimaidxalias"),
+)
+
+
+async def probe_endpoint(client, url: str, timeout: float = 4.0) -> tuple[bool, str]:
+    """轻量探测上游服务连通性与延迟（复用已有 BaseHTTPClient 会话）。"""
+    import time
+    from aiohttp import ClientTimeout
+
+    t0 = time.perf_counter()
+    try:
+        session = await client._get_session()
+        async with session.head(
+            url, proxy=getattr(client, "http_proxy", None), timeout=ClientTimeout(total=timeout)
+        ) as res:
+            ms = int((time.perf_counter() - t0) * 1000)
+            if 200 <= res.status < 400 or res.status == 405:
+                return True, f"正常 ({ms}ms)"
+            return False, f"HTTP {res.status} ({ms}ms)"
+    except asyncio.TimeoutError:
+        return False, "超时"
+    except Exception as exc:
+        return False, f"异常 ({type(exc).__name__})"
+
+
+@guarded
+async def server_status_handler(event, rt):
+    """检测水鱼 / 落雪 / 柚子等上游服务连通性与本地曲库状态。"""
+    client = getattr(rt, "api", None) or getattr(rt, "lxns", None)
+    lines = ["🩺 音游查分器与本地数据状态"]
+    if client is not None and hasattr(client, "_get_session"):
+        results = await asyncio.gather(
+            *(probe_endpoint(client, url) for _, url in _HEALTH_ENDPOINTS)
+        )
+        for (label, _), (ok, detail) in zip(_HEALTH_ENDPOINTS, results):
+            icon = "✅" if ok else "⚠️"
+            lines.append(f"  {icon} {label}: {detail}")
+    mai_n = len(getattr(rt.music_data, "music_list", []) or []) if getattr(rt, "music_data", None) else 0
+    chu_n = len(getattr(rt.chu_data, "songs", {}) or {}) if getattr(rt, "chu_data", None) else 0
+    ds_h = getattr(rt, "ds_history", None)
+    mai_h = len(ds_h._load(MAI).get("songs", {})) if ds_h is not None else 0
+    chu_h = len(ds_h._load(CHU).get("songs", {})) if ds_h is not None else 0
+    qr_ok = getattr(rt, "qr_sync", None) is not None
+    lines.extend([
+        "",
+        "📦 本地曲库与模块",
+        f"  舞萌曲库: {mai_n} 首 | 定数历史快照: {mai_h} 首 (至日服 MAGiCAL)",
+        f"  中二曲库: {chu_n} 首 | 定数历史快照: {chu_h} 首 (至日服 Mate Plus)",
+        f"  扫码同步 (maimai-py): {'✅ 已就绪' if qr_ok else '⚪ 未启用'}",
+    ])
+    yield plain_result(event, "\n".join(lines))
 
 
 @guarded

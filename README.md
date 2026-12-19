@@ -234,7 +234,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 ├── README.md                 # 用户手册、配置说明与命令总览
 ├── CHANGELOG.md              # 版本变更日志
 ├── __init__.py               # 为 PluginRuntime 注入服务工厂
-├── main.py                   # 插件薄入口（@register、生命周期、108 个 @command 委托路由）
+├── main.py                   # 插件薄入口（@register、生命周期、109 个 @command 委托路由）
 ├── metadata.yaml             # AstrBot 插件元数据（v0.5.2）
 ├── _conf_schema.json         # 插件配置 Schema（19 项配置）
 ├── requirements.txt          # 运行依赖（含 maimai-py==1.6.0）
@@ -290,7 +290,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── ARCHITECTURE.md
 │   ├── API_AND_INTEGRATIONS.md
 │   └── DEVELOPMENT.md
-├── tests/                    # 43 个测试文件（475 项测试）与共享夹具
+├── tests/                    # 44 个测试文件（479 项测试）与共享夹具
 └── tools/                    # 离线渲染预览脚本（preview_b50/b30/extra/help/render）
 ```
 

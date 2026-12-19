@@ -48,15 +48,16 @@ UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pyt
 
 ---
 
-## 2. 完整测试套件索引（41 个测试文件，463 项测试）
+## 2. 完整测试套件索引（44 个测试文件，479 项测试）
 
 共享夹具：[tests/conftest.py](../tests/conftest.py) — 自动将仓库根路径注册为包 `astrbot_plugin_hachikei_chunimai`，确保无论工作目录名称如何都能隔离稳定运行。
 
 | 分类 | 测试文件 | 核心验证内容 |
 |---|---|---|
-| **双主题与新命令** | `test_wave7_audit.py` | 102 个命令的异步生成器与中文说明、图鉴分页、双主题文字边界、JP 色标、NLP 误触与客户端回收 |
-| | `test_ds_history.py`, `test_plates.py`, `test_song_card_and_ext.py` | 快照刷新及回退、日服表、牌子与称号、单曲卡、头像、拟合定数及中二 B50 |
-| **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、102 个命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
+| **双主题与新命令** | `test_wave7_audit.py` | 109 个命令的异步生成器与中文说明、图鉴分页、双主题文字边界、JP 色标、NLP 误触与客户端回收 |
+| | `test_ds_history.py`, `test_plates.py`, `test_song_card_and_ext.py`, `test_wave8_rise_plate.py` | 快照刷新及回退、日服表、牌子与称号、单曲卡、头像、拟合定数、中二 B50/推分与版牌进度卡 |
+| | `test_milestone2_ginfo_scoreline_chu.py`, `test_milestone3_dan_ping.py` | 2027 高清 ginfo 卡、双游戏精确分数线、落雪版牌/等级进度、中二四维搜歌、四曲段位卡与 `maiping` |
+| **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、109 个命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
 | | `test_credential_isolation.py` | 锁定 `LxnsAPI` / `MaimaiAPI` 无用户态可变共享凭据 |
 | | `test_qr_sync_migration.py` | 锁定 `maimai-py==1.6.0` OAuth 签名、禁用 `developer_token`、新异常映射（未安装 `maimai-py` 时自动 skip） |
 | | `test_refactor_regressions.py` | 锁定 `v0.5.0` 修复的 10 个核心 Bug 与英文命令入口 |

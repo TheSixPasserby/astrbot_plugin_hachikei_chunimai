@@ -18,6 +18,7 @@ from astrbot_plugin_hachikei_chunimai.render.ds_history import render_ds_history
 
 
 from astrbot_plugin_hachikei_chunimai.data.unified import UnifiedScore
+from astrbot_plugin_hachikei_chunimai.render.dan import DanCourseCardData, DanTrackCard, render_dan_card
 from astrbot_plugin_hachikei_chunimai.render.ginfo import GinfoCardData, render_ginfo_card
 from astrbot_plugin_hachikei_chunimai.render.song_card import SongCardData, SongCardDifficulty, render_song_card
 
@@ -129,6 +130,19 @@ def main():
         ),
         _mock_cover((145, 76, 224), (24, 58, 128)),
     ).save("/tmp/ginfo_preview.png")
+    render_dan_card(
+        DanCourseCardData(
+            course_name="里皆传", hp=10, great=-1, good=-3, miss=-10, heal=0, ds_range="14.6 ~ 15.0",
+            player_name="Hachikei", estimate="有望完走",
+            tracks=[
+                DanTrackCard(1, 834, "PANDORA PARADOXXX", "SD", 4, "15", 15.0, 100.5123, "sssp", "ap"),
+                DanTrackCard(2, 11553, "Latent Kingdom", "DX", 3, "14+", 14.7, 100.6234, "sssp", "fc"),
+                DanTrackCard(3, 11619, "raputa", "DX", 3, "14+", 14.8, 100.4123, "sss", ""),
+                DanTrackCard(4, 11663, "系ぎて", "DX", 4, "15", 15.0, None, "", ""),
+            ],
+        ),
+        {mid: _mock_cover((88 + i * 35, 64, 210), (24, 120, 190)) for i, mid in enumerate((834, 11553, 11619, 11663))},
+    ).save("/tmp/dan_preview.png")
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@
 
 | 领域 / 需求 | 目标文件 | 核心类 / 入口函数 |
 |---|---|---|
-| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 108 个 `@command` + `_on_message`） |
+| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 109 个 `@command` + `_on_message`） |
 | 全局运行时 / 凭据解析 | [core/context.py](core/context.py) | `PluginRuntime`, `UserCredentials`, `BIND_HINT` |
 | 用户、群与机厅存储（JSON 原子写） | [core/storage.py](core/storage.py) | `UserStore`, `GroupConfigStore`, `ArcadeStore`, `atomic_write_json` |
 | 跨平台事件与结果构建 | [core/event.py](core/event.py) | `user_key`, `group_id`, `plain_result`, `markdown_result`, `image_result` |
@@ -64,7 +64,7 @@
 | 中二曲库 / 别名 / Rating | [data/chu_data.py](data/chu_data.py) | `ChuDataManager`, `chu_rating`, `chu_rank_label` |
 | 双游戏定数历史与日服定数表 | [clients/ds_history.py](clients/ds_history.py), [data/ds_history.py](data/ds_history.py), [render/ds_history.py](render/ds_history.py) | `DSHistoryClient`, `DSHistoryManager`, `render_ds_history_card`，内置 `data/mai_ds_history.json`、`data/chu_ds_history.json` |
 | 牌子、称号、头像 | [data/plates.py](data/plates.py), [commands/plate_catalog.py](commands/plate_catalog.py), [commands/collections.py](commands/collections.py), [render/plate_preview.py](render/plate_preview.py) | `find_plates`, `find_collection`, `render_plate_card`, `render_plate_gallery`, `render_avatar_gallery` |
-| 高清单曲卡、拟合定数与全服统计卡 | [commands/song_card.py](commands/song_card.py), [render/song_card.py](render/song_card.py), [render/ginfo.py](render/ginfo.py) | `build_card`, `song_picture`, `render_song_card`, `render_ginfo_card` |
+| 高清单曲卡、全服统计与段位卡 | [commands/song_card.py](commands/song_card.py), [render/song_card.py](render/song_card.py), [render/ginfo.py](render/ginfo.py), [render/dan.py](render/dan.py) | `build_card`, `song_picture`, `render_song_card`, `render_ginfo_card`, `render_dan_card` |
 | 官方高清游戏素材贴图加载 | [render/sprites.py](render/sprites.py), [render/assets/game/](render/assets/game/) | `load_game_sprite`, `compose_dx_stars_sprite`, `compose_chu_class_emblem`, `mai_course_sprite_index` |
 | B50 / AP50 渲染（PRiSM/CiRCLE/MAGiCAL） | [render/b50.py](render/b50.py) | `render_b50`, `B50PlayerMeta`, `render/badges.py` |
 | B30 / 共享画布（CHUNITHM X-VERSE-X） | [render/b30.py](render/b30.py), [render/canvas.py](render/canvas.py) | `render_b30`, `B30PlayerMeta`, `draw_ambient_card_base` |
@@ -101,7 +101,7 @@
 ## 5. 标准验证命令
 
 ```bash
-# 当前含 43 个测试文件、475 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
+# 当前含 44 个测试文件、479 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
 # 1. 全量单元测试（本地无 maimai-py 时 test_qr_sync_migration.py 会自动 skip）
 python -m pytest tests -v
 

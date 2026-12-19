@@ -408,7 +408,7 @@ class MaiChuPlugin(Star):
         async for r in self._route_b50(event, "chunithm", chu_b50=True):
             yield r
 
-    @command("查称号")
+    @command("查称号", alias={"tsearch"})
     async def _mai_trophies(self, event: AstrMessageEvent):
         """按关键词和页码查舞萌称号及解锁条件。"""
         if self.rt.is_group_disabled(event):
@@ -986,12 +986,20 @@ class MaiChuPlugin(Star):
         async for result in extra.random_dan_handler(event, self.rt):
             yield result
 
-    @command("maijacket", alias={"获取封面", "封面"})
+    @command("maijacket", alias={"获取封面", "封面", "chujacket", "中二封面"})
     async def _extra_maijacket(self, event: AstrMessageEvent):
-        """查看舞萌高清封面和谱师。"""
+        """查看舞萌或中二高清封面和谱师。"""
         if self.rt.is_group_disabled(event):
             return
         async for result in extra.mai_jacket_handler(event, self.rt):
+            yield result
+
+    @command("maiping", alias={"服务器状态", "ping查分器"})
+    async def _extra_maiping(self, event: AstrMessageEvent):
+        """检测水鱼、落雪与本地曲库模块运行状态。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.server_status_handler(event, self.rt):
             yield result
 
     @command("正则查歌", alias={"regexsearch"})

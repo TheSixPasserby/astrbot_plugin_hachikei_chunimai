@@ -10,7 +10,7 @@
 项目采用严格有向无环图（DAG）六层分层架构，**仅允许上层导入同层（同包工具）或更底层模块，禁止任何底层反向导入上层**：
 
 ```text
-main.py      (AstrBot 装饰器入口：@register、生命周期、102 个 @command 薄路由、_on_message)
+main.py      (AstrBot 装饰器入口：@register、生命周期、109 个 @command 薄路由、_on_message)
    │
    ▼
 commands/    (命令业务服务、参数解析、扩展查分、开字母、排卡、自然语言 NlpService、帮助数据源)
@@ -43,7 +43,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 ## 2. 全模块职责清单（五个子包共 56 个源码模块，不含 `__init__.py`）
 
 ### 入口层
-- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、102 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
+- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、109 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
 
 ### 基础设施层 `core/`
 | 模块 | 核心导出 | 职责说明 |
@@ -84,7 +84,9 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 |---|---|---|
 | `render/ds_history.py` | `render_ds_history_card` | 双主题定数历史与升降标记 |
 | `render/song_card.py` | `render_song_card` | 单曲谱面、个人成绩与 JP 定数差 |
-| `render/plate_preview.py` | `render_plate_card`, `render_plate_gallery`, `render_avatar_gallery` | 牌子详情与每页 12 项的图鉴 |
+| `render/ginfo.py` | `render_ginfo_card` | 2027 高清全服统计卡（评级条形图、FC/AP 占比与 2×2 累计指标） |
+| `render/dan.py` | `render_dan_card` | 2027 四曲段位认证 / 随机段位挑战卡（含官方段位徽章与四曲封面） |
+| `render/plate_preview.py` | `render_plate_card`, `render_plate_gallery`, `render_avatar_gallery`, `render_plate_progress_card` | 牌子详情、每页 12 项图鉴与官方版牌进度卡 |
 | `render/assets/game/` | `mai/` & `chu/`（186 个官方素材） | 官方高清壁纸（PRiSM/CiRCLE/MAGiCAL/X-VERSE-X）、版本 Logo、评级/FC-FS/DX 星标/段位/阶级/中二 6 难度卡框/称号条/Class Emblem |
 | `render/sprites.py` | `load_game_sprite`, `fit_sprite`, `compose_dx_stars_sprite`, `compose_chu_class_emblem`, `mai_course_sprite_index`, `chu_trophy_index`, `chu_rating_word_key` | 官方游戏素材缓存加载、水鱼/落雪段位索引对齐与复合贴图拼装 |
 | `render/font.py` | `get_font`, `get_num_font` | 跨平台（Linux/macOS/Windows）CJK 字体与圆体数字/英文徽章字体缓存加载 |
