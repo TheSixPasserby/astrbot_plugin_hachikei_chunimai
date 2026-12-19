@@ -5,26 +5,30 @@
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.10-22c55e.svg)](requirements.txt)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b.svg)](README.md#许可)
 
-适用于 **AstrBot** 的 **maimai DX（舞萌 DX）& CHUNITHM（中二节奏）** 综合插件：支持水鱼（DivingFish）与落雪（Lxns）双查分器、B50 / B30 / 帮助图渲染、7 维搜歌、猜歌游戏、定数牌桌与推分建议、版牌与等级进度、公共/本地别名管理、`SGWCMAID` 街机二维码同步，以及 **QQ 官方机器人指令面板自动注册**。
+适用于 **AstrBot** 的 **maimai DX（舞萌 DX）& CHUNITHM（中二节奏）** 综合插件：支持水鱼（DivingFish）与落雪（Lxns）双查分器、官方高清游戏素材 B50 / AP50 / B40 / R50 / 歌50 / B30 与双栏主题帮助图渲染、通用「随心配」组合筛选、高清曲绘完成表/未完成表/定数表与底分趋势折线图、10 维搜歌、猜歌与舞萌开字母、群机厅排卡、公共/本地别名管理、`SGWCMAID` 街机二维码同步，以及 **QQ 官方机器人指令面板自动注册**。
 
 ---
 
 ## 核心特性
 
-- **双查分器 & 双游戏支持**
-  - **maimai DX**：同时兼容水鱼（QQ / `Import-Token` / 现代 `/player/record(s)` 端点 / 旧开发者 Token 兜底）与落雪（Friend Code / 个人 API 密钥 / OAuth2 授权与自动续期）。
-  - **CHUNITHM**：基于落雪 API 查询 `chub30`、`chuminfo`、`chusearch`、`chuid` 及中二别名查询。
-- **原创「棱镜晴空街机风」B50 渲染（v0.5.2）**
-  - 1800px 宽 5 列卡片网格，内置原创无版权晴空棱镜背景/横幅素材（缺失时自动渐变降级）与 `3x` 超采样矢量徽章（11 档 Rating 框、段位徽章、`DX`/`STD` 制式胶囊、评级/FC/FS 立体徽章、5 档色阶 DX 星标）。
-  - 顶部集成玩家头像（自动拉取落雪头像 / QQ 头像并缓存）与 **动态推分速查表**（按玩家 B35 地板自动定位相邻 5 个定数并高亮可提分档）。
-  - 渲染异常或字体缺失时自动无缝回退为清晰 Markdown 表格，绝不丢失查询结果。
-- **QQ 官方机器人指令面板自动注册（v0.5.1）**
-  - 插件启动时自动发现已启用的 `qq_official` / `qq_official_webhook` 适配器，将 20 条高频指令幂等注册/更新至 OpenAPI v2 `/v2/panels`（覆盖群聊 `group`、单聊 `c2c`、频道 `channel`、频道私信 `dm`）。
-- **多维搜歌、猜歌与牌桌工具**
-  - 支持曲名、定数/范围、BPM/范围、曲师、谱师、ID、别名查歌；支持文字提示猜歌与 FFT 裁切曲绘猜歌。
-  - 支持定数表、现行算法推分建议、国服全版本版牌进度（极/将/神/舞舞/者）与等级评价进度。
-- **街机扫码同步（`maimai-py==1.6.0`）**
-  - 发送 `同步数据 水鱼/落雪` 后 2 分钟内直接发送 `SGWCMAID...` 二维码内容即可自动同步成绩至水鱼或落雪。
+- **双查分器 & 双游戏支持（支持个人与群级数据源切换）**
+  - **maimai DX**：兼容水鱼（QQ / `Import-Token` / 现代 `/player/record(s)` 端点 / 旧开发者 Token 兜底）与落雪（Friend Code / 个人 API 密钥 / OAuth2 授权与自动续期）；支持个人级 `设置查分器 水鱼/落雪/自动` 覆盖群配置。
+  - **CHUNITHM**：基于落雪 API 支持 `chub30`、`chub50`、`r50`、`chuminfo`、`cscorelist`、`中二进度表`、`中二定数表`、`trend 中二`、`秋什么`、`chusearch`、`chuid` 及中二别名查询。
+- **官方高清游戏素材 B50 / B30 与个性化外观（舞萌DX 2027 & 中二节奏 2027）**
+  - **maimai B50 / AP50 / B40 / R50**：1800px 宽 5 列网格，默认采用 **舞萌DX 2027（CiRCLE）** 视觉（支持 `设置主题 circle/prism/magical` 切换），全面使用官方高清素材：**CiRCLE 2027 新版评级图标**、**CiRCLE PLUS 原版 Rating 框 + 官方数字图集 + 14000+ 右侧 1~4★ 勋章星标**（含 16000+ 虹·極 `kiwami`）、官方 FC-AP/FS-FDX-SYNC/DX 星标/段位牌/友人对战阶级/谱面类型贴图；并发拉取 `assets2.lxns.net` 真实玩家头像、姓名框与背景框（缺失素材时自动回退至 3x 矢量徽章与渐变背景）。
+  - **CHUNITHM B30**：采用 **中二节奏 2027（X-VERSE-X）** 官方壁纸与 `中二节奏 2027` Logo、6 难度含黑红 `ULTIMA` 与 `WORLD'S END` 官方卡片底框、官方称号条、Class Emblem、原版 `RATING` 数字图集（含 17.00+ `kiwami`）及评级/达成贴图，自动展示 Best 30、New Best 20 与 Selection 10。
+  - **原版街机字体**：内置 `FOT-RodinNTLGPro-EB`（原版 SEGA 街机数字体）与 `ResourceHanRoundedCN`（全覆盖简中/日文思源柔黑圆体），在 Linux/Docker/macOS/Windows 下呈现一致的街机排版。
+  - 两款分表顶部均内置 **动态推分速查表**，且渲染异常时无缝回退 Markdown 表格。
+- **通用「随心配」筛选、高清完成表/定数表与底分趋势图**
+  - 支持舞萌与中二双游戏自由组合分类、全版本代号（含 2026 彩/镜/丸/环/圆/魔及 CHUNITHM AIR~X-VERSE）、谱师、难度、等级/定数、成绩状态（`寸`/`锁`/`名刀`/`理论`/`大将`/`将`/`极`/`神`/`舞舞`/`霸`/`1~5星`/`牛逼`/`越级`/`纯X`/`仅X`）及 `理想`/`拟合`/`随机`/`全`/`含new` 修饰符。
+  - 可直接生成高清曲绘 **完成表**（`<条件>完成表` / `中二进度表`）、**未完成表**（`<条件>未完成表`）、**定数表**（`<条件>定数表` / `中二定数表`）与 **底分趋势折线图**（`trend` / `底分趋势`）。
+- **多维搜歌、段位工具、群聊小游戏与机厅排卡**
+  - 支持曲名、定数、BPM、曲师、谱师、ID、别名、正则（`正则查歌`）、版本（`版本查歌`）、随心配条件搜歌与高清封面获取（`maijacket`）。
+  - 内置 `段位表`、`随机段位`、`sjcj` 随机成绩、`roll` 随机选择、`mai什么 [推分]` 与 `秋什么`。
+  - 群聊娱乐与实用系统：文字猜歌、FFT 曲绘猜歌、**舞萌开字母**（8 首限时猜曲）以及 **本地群机厅排卡**（`j` / `排卡管理` / `<机厅>几` / `<机厅><人数>` / `+1` / `-1`）。
+- **QQ 官方机器人指令面板自动注册 & 街机扫码同步（`maimai-py==1.6.0`）**
+  - 启动时自动发现 `qq_official` / `qq_official_webhook` 适配器并幂等同步 20 条常用命令至 OpenAPI v2 `/v2/panels`。
+  - 发送 `同步数据 水鱼/落雪` 后 2 分钟内直接发送 `SGWCMAID...` 二维码内容即可同步成绩。
 
 ---
 
@@ -113,44 +117,67 @@
 | `unbindlxns` | `解绑落雪` | 清除落雪 Access/Refresh Token |
 | `更改游戏` | `game`, `切换游戏` | `更改游戏 舞萌/中二` 切换个人默认游戏；管理员加 `群` 可设群默认 |
 | `switchprober` | `切换查分器`, `更改查分器` | `更改查分器 水鱼/落雪` — 切换当前群聊使用的 maimai 查分器 |
+| `setprober` | `设置查分器`, `舞萌数据源`, `中二数据源` | `设置查分器 水鱼/落雪/自动` — 设置个人查分器数据源偏好 |
+| `seticon` / `setplate` / `setframe` / `settheme` | `设置头像`, `设置牌子`, `设置背景框`, `设置主题` | 自定义 B50/B30 头像、姓名框、背景框 ID 与 `prism`/`circle`/`magical` 主题 |
 | `syncdata` | `同步数据` | `同步数据 水鱼/落雪` — 2 分钟内发送街机 `SGWCMAID` 二维码同步成绩 |
-| `help` | `帮助` | 生成当前游戏与群设置的帮助菜单图片（失败回退 Markdown） |
+| `help` | `帮助` | 生成当前游戏主题的双栏高清帮助海报（失败回退 Markdown） |
 
-### 查分与统计
+### 查分、随心配、图表与统计
 
 | 主命令 | 别名 | 用法与说明 |
 |---|---|---|
 | `b50` | — | 按当前默认游戏路由到 `maib50` 或 `chub30` |
 | `maib50` | — | 渲染 maimai DX Best 50 图片（支持 `@群友` 或水鱼用户名 / 落雪好友码） |
-| `chub30` | `b30` | 渲染 CHUNITHM Best 30 图片 |
-| `minfo` | — | 按当前默认游戏查询单曲个人成绩（`minfo <曲名/ID/别名>`） |
-| `maiminfo` | — | 强制查询 maimai DX 单曲个人成绩 |
-| `chuminfo` | — | 强制查询 CHUNITHM 单曲个人成绩 |
-| `ginfo` / `maiginfo` | — | `ginfo <曲名/ID/别名> <难度>` — 查询全服统计分布图 |
+| `b40` | `maib40` | 模拟 maimai DX 旧版 B25+N15（B40）Rating 分表 |
+| `ap50 [好友码]` | — | 落雪舞萌 AP Best 50，按 AP 分表合计显示 Rating |
+| `r50` | `recent`, `最近50` | 查询落雪最近 50 条游玩记录并出图（舞萌 / 中二均支持） |
+| `song50` | `歌50` | `歌50 <曲名/别名/ID>` — 单曲 50× 重复模拟 Rating 分表 |
+| `cb50` | `随心配` | `随心配 <条件>`（也支持 `<条件>50` / `理想b50` / `拟合b50` / `寸50`）— 自由组合条件查分 |
+| `chub50 [好友码]` | `中二b50` | 中二 Best 30 + New 20。落雪未返回新曲分区时，从全部成绩按当前版本筛选并按 Rating 排序 |
+| `查称号 [关键词] [页码]` / `中二查称号 [关键词] [页码]` | — | 显示称号编号、颜色、名称和解锁条件 |
+| `头像列表 [关键词] [页码]` / `中二头像列表 [关键词] [页码]` | — | 图鉴每页 12 项，缺图保留编号与名称。无头像缓存接口时使用每页 20 项的文字列表 |
+| `设置头像 [mai或chu] <ID或关键词或重置>` | `seticon` | 默认设置舞萌头像。用 `设置头像 chu 天王洲` 选择中二角色，匹配多个时再指定 ID |
+| `拟合定数查歌 <下限> [上限] [页码]` | — | 如 `拟合定数查歌 13.4 13.8`，按拟合定数升序显示原定数和差值。只填一个值时精确匹配 |
+| `churise [等级] [条数]` | `中二推分` | 按单曲 Rating 从低到高推荐目标分数和增量，默认 15 条，如 `churise 14+ 5` |
+| `<版牌>进度` | — | 查看官方牌子、各难度进度与未完成谱面示例，如 `晓将进度` |
+| `chub30` | `b30` | 渲染 CHUNITHM Best 30 官方素材分表图片 |
+| `scorelist` / `cscorelist` | `分数列表` | 按随心配条件分页筛选舞萌 / 中二成绩（无参查看全部条件手册） |
+| `查牌子 <名称或ID>` | `牌子列表 [关键词] [页码]`、`中二牌子列表 [关键词] [页码]` | 按当前游戏查详情，或分页浏览对应游戏的牌子，每页 12 张 |
+| `设置牌子 [mai或chu] <名称或ID>` | `设置牌子 晓将`、`设置牌子 chu 默认` | 仅修改插件分表外观，多个候选时请指定 ID |
+| `中二完成表` / `中二未完成表` | `中二牌子完成表`、`中二称号完成表` | 如 `中二VERSE全SSS完成表`。称号横幅按筛选条件生成，不代表已获得游戏内称号。超过 240 张可用 `中二完成表 VERSE全SSS 第2页` 或 `完成表 霸者 第2页` 翻页 |
+| `完成表` / `未完成表` | `<条件>完成表`, `<条件>未完成表` | 渲染高清曲绘版牌或随心配完成表 / 未完成表（含进度条与官方评级贴图） |
+| `cprogress` | `中二进度表` | `中二进度表 <条件>` — 渲染 CHUNITHM 高清曲绘进度表 |
+| `trend` | `底分趋势` | `trend [舞萌/中二]` — 基于落雪历史记录绘制高清底分趋势折线图 |
+| `sjcj` | `随机成绩` | `sjcj [牛逼/丢人] [数量]` — 随机抽取个人舞萌成绩 |
+| `minfo` / `maiminfo` / `chuminfo` | — | `minfo <曲名/ID/别名>` 显示高清单曲卡和个人成绩。JP 与国服定数相差至少 0.05 时，红色 ↑ 表示日服更高，蓝色 ↓ 表示日服更低。ID 查询和单曲搜索显示无成绩版，图片不可用时回退文字 |
+| `ginfo` / `maiginfo` | — | `ginfo <曲名/ID/别名> <难度>` — 查询全服统计分布图与 FC/AP 占比 |
 | `分数线` / `mailine` | — | `分数线 <目标%> <歌曲> [难度]` — 计算容错分数线（如 `分数线 100.5 系ぎて 紫`） |
-| `ranking` | `查看排名`, `查看排行` | 查看水鱼 Rating 排行榜 Top 15 |
-| `myranking` | `我的排名` | 查看个人在水鱼排行榜中的排名 |
+| `ranking` / `myranking` | `查看排名`, `我的排名` | 查看水鱼 Rating 排行榜与个人排名 |
 
-### 搜索歌曲
-
-| 主命令 | 别名 | 用法与说明 |
-|---|---|---|
-| `查歌` | — | 按当前默认游戏搜索歌曲；`maisearch <词>` / `chusearch <词>` 可指定游戏 |
-| `id` | — | 按 ID 查询歌曲详情；`maiid <ID>` / `chuid <ID>` 可指定游戏 |
-| `maibase` | — | `maibase <定数>` 或 `maibase <下限>-<上限>` 按定数筛选舞萌谱面 |
-| `maibpm` | — | `maibpm <BPM>` 或 `maibpm <下限>-<上限>` 按 BPM 搜索舞萌歌曲 |
-| `maiartist` | — | `maiartist <曲师>` 按曲师名称搜索 |
-| `maicharter` | — | `maicharter <谱师>` 按谱师名称搜索 |
-
-### 牌桌、猜歌、别名与管理
+### 搜索歌曲与封面
 
 | 主命令 | 别名 | 用法与说明 |
 |---|---|---|
-| `maitable` | — | `maitable <等级>`（也支持自然语言 `<等级>定数表`）— 生成等级定数分布图 |
-| `mairise` | — | `mairise [目标或难度]`（也支持 `我要在...`）— 生成舞萌 DX 推分建议 |
-| `maiguess` | — | 开启一局群聊文字提示猜歌游戏（直接发歌名或别名抢答） |
-| `maiguesspic` | — | 开启一局群聊曲绘局部裁切猜歌游戏 |
-| `maiguessreset` | — | 强制结束当前卡住的猜歌对局 |
+| `查歌` | `maisearch`, `chusearch` | 按当前默认游戏或指定游戏搜索曲名 |
+| `id` | `maiid`, `chuid` | 按 ID 查询歌曲详情 |
+| `maibase` / `maibpm` / `maiartist` / `maicharter` | `定数查歌`, `bpm查歌`, `曲师查歌`, `谱师查歌` | 按定数、BPM、曲师、谱师多维搜歌 |
+| `regexsearch` / `versearch` / `filtersearch` | `正则查歌`, `版本查歌`, `条件搜索` | 正则匹配曲名、按版本检索或使用随心配条件搜歌（支持 `<条件>有什么歌`） |
+| `maijacket` | `封面`, `获取封面` | `maijacket <ID/歌名/别名>` — 获取高清歌曲封面与谱面/谱师信息 |
+
+### 牌桌、段位、小游戏、机厅排卡、别名与管理
+
+| 主命令 | 别名 | 用法与说明 |
+|---|---|---|
+| `定数历史 <歌名/别名/ID>` / `中二定数历史 <关键词>` | `maids` / `chuds`，如 `8定数历史`、`中二2184定数历史` | 对比国服当前与日服最新定数。长历史保留首发和近期变化，增减值相对上一显示列，短横线表示没有记录 |
+| `maitable 日服 14+` / `中二定数表 日服 14+` | `日服14+定数表`、`中二日服14+定数表`，也可用 `jp` | 每页最多 240 张，翻页示例 `chutable jp 14+ 2` |
+| `更新定数历史` | 管理员 | 从 [maimaiinfo](https://github.com/Dale2003/maimaiinfo) 和 [otoge-db](https://github.com/zvuc/otoge-db) 更新本地快照，失败时保留原数据 |
+| `maitable` / `chutable` | `<条件>定数表`, `舞萌定数表`, `中二定数表` | 生成高清曲绘定数表图片（支持等级与任意随心配条件，失败回退 Markdown） |
+| `mairise` | `推分` | `mairise [目标或难度]`（也支持 `我要在...`）— 生成舞萌 DX 推分建议 |
+| `dan` / `randomdan` | `段位表`, `随机段位` | 查询舞萌 DX 段位课题与血条规则 / 随机抽取四曲模拟段位挑战 |
+| `maiguess` / `maiguesspic` / `maiguessreset` | `猜歌`, `猜曲绘`, `重置猜歌` | 群聊文字猜歌、曲绘裁切猜歌与重置 |
+| `mailetter` / `openletter` / `opensong` / `letterstop` | `舞萌开字母`, `开字母`, `开歌`, `不玩了` | 群聊 8 曲限时开字母猜歌（支持附带随心配条件开局） |
+| `roll` / `chuwhat` | `帮我选`, `秋什么` | 随机选择或抽随机数 / 中二节奏随机选曲（舞萌支持 `mai什么 推分`） |
+| `j` / `排卡管理` | `机厅人数`, `排卡`, `添加机厅`, `删除机厅`, `设置机厅别名`, `删除机厅别名` | 群本地机厅排卡管理与查询（自然语言支持 `<机厅>几`、`<机厅><人数>`、`<机厅>+1/-1`） |
 | `aliasadd` | `添加别名`, `增加别名`, `增添别名`, `添加别称` | `添加别名 <歌曲> <别名>` — 向公共别名库发起投票 |
 | `aliaslocal` | `添加本地别名`, `添加本地别称` | `添加本地别名 <歌曲> <别名>` — 添加仅本地插件生效的别称 |
 | `aliasvote` | `同意别名`, `同意别称` | `同意别名 <投票ID>` — 为待审核别名投票 |
@@ -167,11 +194,13 @@
 ### 无前缀自然语言指令
 
 无需命令前缀、无需唤醒（受群聊开关控制）直接发送文本即可触发：
-- 分数计算：`<定数>的<达成率>是多少分`（如 `14.2的100.5是多少分`）
+- 随心配与图表：`<条件>50` / `<条件>b50` / `<条件>b40` / `<条件>b30`、`<条件>分数列表 [页码]`、`<条件>完成表` / `<条件>未完成表`、`<条件>定数表`、`<条件>有什么歌`
+- 群机厅排卡：`j`、`<机厅名/别名>几`、`<机厅名/别名><人数>`、`<机厅名/别名>+1` / `-1` / `++` / `--`
+- 舞萌开字母进行中：`开字母 <字符>`、`开歌 <序号> <歌名/别名/ID>`、`不玩了`
+- 分数计算与分数线：`<定数>的<达成率>是多少分`（如 `14.2的100.5是多少分`）、`分数线 <目标%> <歌曲> [难度]`
 - 别名反查 / 查询：`<别名>是什么歌`、`<别名>是啥歌`、`<歌曲>有什么别名`
-- 定数表 / 推分 / 进度：`<等级>定数表`、`我要在<...>上分`、`<版本><评价>进度`（如 `舞将进度`）、`<等级> <评价> 进度`（如 `13+ SSS+ 进度`）
-- 趣味选曲：`今日mai` / `今日舞萌` / `今日运势`、`mai什么`、`来个<难度><等级>` / `随个...` / `给个...`
-- 分数线简写：`分数线 <目标%> <歌曲> [难度]`
+- 推分、进度与段位：`我要在<...>上分`、`<版本><评价>进度`（如 `舞将进度`）、`<等级> <评价> 进度`、`随机<段位/模式>`
+- 趣味选曲：`今日mai` / `今日舞萌` / `今日运势`、`mai什么 [推分]`、`秋什么`、`来个<条件>` / `随个<条件>` / `给个<条件>`
 
 ---
 
@@ -190,9 +219,10 @@ python -c "import ast, pathlib; [ast.parse(p.read_text('utf-8')) for p in pathli
 ### 离线图片渲染预览（无需启动 AstrBot）
 
 ```bash
-python tools/preview_b50.py /tmp/b50_preview.png   # 完整 50 首仿真实战 B50 预览
-python tools/preview_b30.py /tmp/b30_preview.png   # CHUNITHM B30 预览
-python tools/preview_render.py                     # B50 + B30 + Help 一键预览
+python tools/preview_b50.py /tmp/b50_preview.png circle     # 舞萌 B50 CiRCLE 主题预览（支持 prism/circle/magical）
+python tools/preview_b30.py /tmp/b30_preview.png           # CHUNITHM B30 X-VERSE-X 预览
+python tools/preview_extra.py                              # 完成表 / 定数表 / 底分趋势图预览
+python tools/preview_help.py                               # 舞萌 & 中二双栏高清帮助图预览
 ```
 
 ---
@@ -203,7 +233,8 @@ python tools/preview_render.py                     # B50 + B30 + Help 一键预�
 ├── AGENTS.md                 # AI Coding Agent 首读交接与红线规范
 ├── README.md                 # 用户手册、配置说明与命令总览
 ├── CHANGELOG.md              # 版本变更日志
-├── main.py                   # 插件薄入口（@register、生命周期、50 个 @command 委托路由）
+├── __init__.py               # 为 PluginRuntime 注入服务工厂
+├── main.py                   # 插件薄入口（@register、生命周期、103 个 @command 委托路由）
 ├── metadata.yaml             # AstrBot 插件元数据（v0.5.2）
 ├── _conf_schema.json         # 插件配置 Schema（19 项配置）
 ├── requirements.txt          # 运行依赖（含 maimai-py==1.6.0）
@@ -215,37 +246,52 @@ python tools/preview_render.py                     # B50 + B30 + Help 一键预�
 │   ├── logging.py            # 统一日志封装（AstrBot / 标准库双兼容）
 │   ├── models.py             # Pydantic 数据模型
 │   ├── pending.py            # PendingManager[T] 限时交互状态管理器
-│   ├── storage.py            # UserStore & GroupConfigStore（JSON 原子读写）
+│   ├── storage.py            # UserStore / GroupConfigStore / ArcadeStore（JSON 原子读写）
 │   └── utils.py              # 纯工具函数（ID 映射、难度/范围解析、评级格式化）
 ├── clients/                  # 外部服务客户端层
+│   ├── ds_history.py         # 公开定数快照下载
 │   ├── divingfish.py         # 水鱼查分器 + Yuzuchan 别名 HTTP 客户端
-│   ├── lxns.py               # 落雪查分器 HTTP + OAuth2 客户端
+│   ├── lxns.py               # 落雪查分器 HTTP + OAuth2 客户端（含 ap_bests / recents / score/history）
 │   ├── qr_sync.py            # SGWCMAID 二维码同步服务（maimai-py==1.6.0）
-│   ├── cover.py              # 封面与玩家头像并发下载及本地缓存
+│   ├── cover.py              # 封面与玩家头像/姓名框/背景框并发下载及本地缓存
 │   └── qqbot_panel.py        # QQ 官方机器人 OpenAPI v2 /v2/panels 指令面板客户端
 ├── data/                     # 领域数据与曲库层
-│   ├── unified.py            # UnifiedScore 统一成绩模型与 DX 星数计算
+│   ├── unified.py            # UnifiedScore 统一成绩模型、DX 星数、B40 与理想升档公式
+│   ├── filters.py            # 舞萌 & 中二通用「随心配」组合筛选解析与匹配引擎
+│   ├── plates.py             # 舞萌版牌与中二称号条件
+│   ├── ds_history.py         # 历代定数与日服最新谱面索引
+│   ├── mai_ds_history.json   # 舞萌内置快照
+│   ├── chu_ds_history.json   # 中二内置快照
+│   ├── courses.json          # 舞萌 DX 段位认定课题与血条规则表
 │   ├── mai_data.py           # 舞萌曲库/别名 O(1) 索引、Rating/版牌进度、猜歌状态机
 │   └── chu_data.py           # 中二曲库/别名与 CHUNITHM Rating 计算
-├── render/                   # 图片渲染层（Pillow + NumPy）
-│   ├── assets/               # 原创晴空棱镜背景（b50_bg.jpg）与页眉横幅（b50_banner.jpg）
-│   ├── badges.py             # 3x 超采样矢量徽章（11 档 Rating 框、段位、Rank/FC/FS、DX 星标）
-│   ├── b50.py                # 原创「棱镜晴空街机风」5 列 B50 引擎与动态推分速查表
-│   ├── board.py / b30.py     # CHUNITHM B30 分表画布渲染
-│   ├── help.py               # 帮助菜单图片渲染（基于 commands.help.HELP_SECTIONS）
+├── render/                   # 图片渲染层（Pillow + NumPy，仅依赖 data.unified）
+│   ├── assets/game/          # 186 个官方高清游戏 UI 素材（mai & chu 壁纸、Logo、评级、卡框、段位等）
+│   ├── board.py              # 通用条形分表
+│   ├── song_card.py          # 高清单曲卡
+│   ├── ds_history.py         # 定数变更对照图
+│   ├── plate_preview.py      # 牌子详情、牌子图鉴与头像图鉴
+│   ├── sprites.py            # 官方贴图缓存加载与组合辅助（DX 星标、Class Emblem、段位索引对齐）
+│   ├── badges.py             # 3x 超采样矢量徽章（12 档 Rating 框与缺失素材回退绘制）
+│   ├── canvas.py             # B50 / B30 / 完成表 / 趋势图 / 帮助图共享画布原语
+│   ├── b50.py / b30.py       # 官方高清素材 5 列 B50（3 主题）与 CHUNITHM B30 引擎
+│   ├── completion.py         # 高清曲绘完成表 / 未完成表 / 定数表三合一渲染器
+│   ├── trend.py              # 高清底分趋势折线图渲染器
+│   ├── help.py               # 双栏官方游戏主题高清帮助海报渲染器
 │   ├── font.py / emoji.py    # 跨平台 CJK/圆体数字字体加载与 Emoji 回退清理
 │   ├── image_utils.py        # 饼图、封面 FFT 裁切与 Base64 转换
 │   └── cache.py              # 内容哈希图片缓存辅助
 ├── commands/                 # 命令业务与自然语言路由层
+│   ├── collections.py / plate_catalog.py / song_card.py
 │   ├── account.py / admin.py / sync.py / nlp.py / score_common.py
-│   ├── mai_score.py / mai_search.py / mai_table.py / mai_guess.py
-│   └── chu_score.py / alias.py / fun.py / help.py
+│   ├── mai_score.py / mai_search.py / mai_table.py / mai_guess.py / mai_letter.py
+│   └── chu_score.py / prober_ext.py / arcade.py / alias.py / fun.py / help.py
 ├── docs/                     # 架构、接口协议与开发运维文档
 │   ├── ARCHITECTURE.md
 │   ├── API_AND_INTEGRATIONS.md
 │   └── DEVELOPMENT.md
-├── tests/                    # 30 个测试文件与共享夹具
-└── tools/                    # 离线渲染预览脚本
+├── tests/                    # 42 个测试文件（468 项测试）与共享夹具
+└── tools/                    # 离线渲染预览脚本（preview_b50/b30/extra/help/render）
 ```
 
 ---

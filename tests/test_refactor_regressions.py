@@ -255,3 +255,56 @@ def test_music_and_alias_list_safe_lookup():
 
     al = AliasList()
     assert al.by_id("not_a_number") == []
+
+
+def test_appearance_commands_and_persistence(tmp_path):
+    async def run():
+        users = UserStore(tmp_path)
+        groups = GroupConfigStore(tmp_path)
+        service = AccountService(users, groups, {}, None)
+        uid = "aiocqhttp:1001"
+        await groups.set_group_game_mode("g1", "chunithm")
+        cases = [
+            (service.set_icon, "设置头像", "123", "mai_icon_id"),
+            (service.set_plate, "设置牌子", "456", "chu_plate_id"),
+            (service.set_plate, "设置牌子 舞萌", "789", "mai_plate_id"),
+            (service.set_frame, "设置背景框", "12", "mai_frame_id"),
+            (service.set_theme, "切换主题", "魔法", "b50_theme"),
+        ]
+        for handler, cmd, value, key in cases:
+            await _collect(handler(_FakeEvent(f"{cmd} {value}")))
+            assert users.get_pref(uid, key) == ("magical" if value == "魔法" else value)
+        copy = users.get_prefs(uid)
+        copy.clear()
+        assert len(users.get_prefs(uid)) == 5
+        assert UserStore(tmp_path).get_prefs(uid) == users.get_prefs(uid)
+        assert users.get_pref("other", "b50_theme", "prism") == "prism"
+        assert "magical" in (await _collect(service.account_status(_FakeEvent("账号状态"))))[0]
+        for handler, cmd, _, key in cases:
+            before = users.get_pref(uid, key)
+            await _collect(handler(_FakeEvent(f"{cmd} ../invalid")))
+            assert users.get_pref(uid, key) == before
+            await _collect(handler(_FakeEvent(f"{cmd} 重置")))
+            assert users.get_pref(uid, key) == ""
+        assert uid not in UserStore(tmp_path)._data
+
+    asyncio.run(run())
+
+
+def test_player_asset_cache_isolation_and_failure():
+    from unittest.mock import AsyncMock
+    from astrbot_plugin_hachikei_chunimai.commands.score_common import fetch_player_asset
+
+    async def run():
+        cache = AsyncMock()
+        cache.get_image_url.side_effect = TimeoutError
+        for game in ("maimai", "chunithm"):
+            assert await fetch_player_asset(cache, game, "plate", {"id": 42}) is None
+            cache.get_image_url.assert_called_with(
+                f"https://assets2.lxns.net/{game}/plate/42.png",
+                cache_key=f"lxns_{game}_plate_42", timeout=3.0,
+            )
+        assert await fetch_player_asset(cache, "maimai", "frame", "../1") is None
+        assert cache.get_image_url.await_count == 2
+
+    asyncio.run(run())

@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..core.errors import ServerError, UserDisabledQueryError, UserNotFoundError
+from ..core.errors import ServerError, TokenError, UserDisabledQueryError, UserNotFoundError
 from ..core.http import BaseHTTPClient
+
+
+async def full_song_list(fetch) -> dict:
+    """兼容不支持 all 参数的旧曲库服务。"""
+    try:
+        return await fetch(all=True)
+    except Exception:
+        return await fetch()
 
 
 class LxnsAPI(BaseHTTPClient):
@@ -61,24 +69,48 @@ class LxnsAPI(BaseHTTPClient):
                 raise ServerError(f"OAuth {action}失败: {msg}")
             return data["data"]
 
-    async def _oauth_get(self, path: str, access_token: str, err_prefix: str) -> Any:
+    async def _oauth_get(self, path: str, access_token: str, err_prefix: str, **kwargs: Any) -> Any:
         session = await self._get_session()
         url = f"{self.BASE_URL}{path}"
         headers = {"Authorization": f"Bearer {access_token}"}
-        async with session.get(url, headers=headers, proxy=self._http_proxy) as res:
+        async with session.get(url, headers=headers, proxy=self._http_proxy, **kwargs) as res:
             data = await self._read_json(res, service_name="Lxns OAuth")
             if not data.get("success"):
                 code = data.get("code", res.status)
+                if str(code) == "401" or res.status == 401:
+                    raise TokenError("落雪授权已失效")
                 if code == 403 or res.status == 403:
                     raise UserDisabledQueryError
                 msg = data.get("message", "未知错误")
                 raise ServerError(f"{err_prefix}: {msg}")
             return data.get("data", data)
 
+    async def mai_plate_list(self) -> dict:
+        return await self._public_get("/maimai/plate/list", "plates", "落雪maimai plate目录")
+
+    async def mai_icon_list(self) -> dict:
+        return await self._public_get("/maimai/icon/list", "icons", "落雪maimai icon目录")
+
+    async def mai_frame_list(self) -> dict:
+        return await self._public_get("/maimai/frame/list", "frames", "落雪maimai frame目录")
+
+    async def mai_trophy_list(self) -> dict:
+        return await self._public_get("/maimai/trophy/list", "trophies", "落雪maimai trophy目录")
+
+    async def chu_plate_list(self) -> dict:
+        return await self._public_get("/chunithm/plate/list", "plates", "落雪chunithm plate目录")
+
+    async def chu_trophy_list(self) -> dict:
+        return await self._public_get("/chunithm/trophy/list", "trophies", "落雪chunithm trophy目录")
+
+    async def chu_character_list(self) -> dict:
+        return await self._public_get("/chunithm/character/list", "characters", "落雪chunithm character目录")
+
     async def _public_get(self, path: str, expected_key: str, err_prefix: str, **params: Any) -> dict:
         """公共曲库/别名 API，不带认证头。"""
         session = await self._get_session()
         url = f"{self.BASE_URL}{path}"
+        params = {k: str(v).lower() if isinstance(v, bool) else v for k, v in params.items()}
         async with session.get(url, params=params or None, proxy=self._http_proxy) as res:
             data = await self._read_json(res, service_name=err_prefix)
             if isinstance(data, dict) and expected_key in data:
@@ -135,6 +167,32 @@ class LxnsAPI(BaseHTTPClient):
     async def oauth_get_bests(self, access_token: str, game: str = "maimai") -> dict:
         """用 OAuth access_token 获取 B50/B30。"""
         return await self._oauth_get(f"/user/{game}/player/bests", access_token, "获取 bests 失败")
+
+    async def oauth_get_ap_bests(self, access_token: str) -> dict:
+        return await self._oauth_get("/user/maimai/player/bests/ap", access_token, "获取 AP50 失败")
+
+    async def oauth_get_score_history(self, access_token: str, game: str = "maimai", **params: Any) -> list:
+        if game not in ("maimai", "chunithm"):
+            raise ValueError("不支持的游戏")
+        kwargs = {"params": params} if params else {}
+        return await self._oauth_get(f"/user/{game}/player/score/history", access_token, "获取成绩历史失败", **kwargs)
+
+    async def mai_score_history(self, friend_code: int, **params: Any) -> list:
+        return await self._get(f"/maimai/player/{friend_code}/score/history", params=params or None)
+
+    async def chu_score_history(self, friend_code: int, **params: Any) -> list:
+        return await self._get(f"/chunithm/player/{friend_code}/score/history", params=params or None)
+
+    async def player_rating_trend(self, friend_code: int, game: str = "maimai") -> list:
+        """按日期查询玩家总 Rating，区别于单谱面成绩历史。"""
+        if game not in ("maimai", "chunithm"):
+            raise ValueError("不支持的游戏")
+        return await self._get(f"/{game}/player/{friend_code}/trend")
+
+    async def oauth_get_recents(self, access_token: str, game: str = "maimai") -> list:
+        if game not in ("maimai", "chunithm"):
+            raise ValueError("不支持的游戏")
+        return await self._oauth_get(f"/user/{game}/player/recents", access_token, "获取最近成绩失败")
 
     async def oauth_get_scores(self, access_token: str, game: str = "maimai") -> list:
         """用 OAuth access_token 获取全部成绩。"""
@@ -216,7 +274,9 @@ class LxnsAPI(BaseHTTPClient):
         return await self._user_get("/user/chunithm/player/scores", access_token=access_token)
 
     async def chu_song_list(self, **params: Any) -> dict:
-        """获取中二曲目列表。"""
+        """完整曲库默认请求单曲卡所需的音符统计。"""
+        if params.get("all"):
+            params.setdefault("notes", True)
         return await self._public_get("/chunithm/song/list", "songs", "落雪CHUNITHM歌曲API", **params)
 
     async def chu_song(self, song_id: int) -> dict:

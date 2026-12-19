@@ -3,7 +3,7 @@
 > 适用版本：`v0.5.2`  
 > 相关文档：[ARCHITECTURE.md](ARCHITECTURE.md) · [AGENTS.md](../AGENTS.md) · [DEVELOPMENT.md](DEVELOPMENT.md)
 
-本插件对接五个外部系统，所有 HTTP 调用均通过 [core/http.py](../core/http.py) 的 `BaseHTTPClient` 统一透传 `http_proxy` 与超时配置。
+查分器、公开目录和定数快照客户端通过 [core/http.py](../core/http.py) 的 `BaseHTTPClient` 统一透传 `http_proxy` 与超时配置。
 
 ---
 
@@ -23,10 +23,10 @@
 3. `developer-token: <mai_divingfish_token>`（历史兼容；**注意使用连字符 `developer-token`**）
 
 关键接口：
-- **B50 查询**：`POST /query/player`（Body `{"b50": 1, "qq": ...}` 或 `{"b50": 1, "username": ...}`；绑定 `Import-Token` 时先通过 `/player/profile` 解析 `username` 后再查公开 B50）。
+- **B50 查询**：`POST /query/player`（Body `{"b50": 1, "qq": ...}` 或 `{"b50": 1, "username": ...}`；绑定 `Import-Token` 时通过请求体的 `token` 字段查询）。
 - **单曲成绩（现代优先）**：`POST /player/record`（Header 带 `Import-Token` 或 `Bearer`，Body `{"music_id": [str(mid)]}`）→ 兼容 `song_id`/`id` 归一化为 `PlayInfoDev`；仅未绑定 `Import-Token` 时回退 `/dev/player/record`。
-- **全量游玩记录（现代优先）**：`GET /player/records`（Header 带 `Import-Token` 或 `Bearer`，用于版牌/等级进度、推分建议），未绑定个人 Token 时回退 `/dev/player/records`。
-- **公共曲库与统计**：`GET /music_data`、`GET /chart_stats`、`GET /rating_ranking`、`GET /query/plate`。
+- **全量游玩记录（现代优先）**：`GET /player/records`（Header 带 `Import-Token` 或 `Bearer`，用于 B40、随心配、分数列表、完成表/未完成表、版牌/等级进度、随机成绩与推分建议）；未绑定个人 Token 时在 `fetch_mai_all_scores()` 中回退 `POST /query/plate`（覆盖全部版本）并合并 B50 结果。
+- **公共曲库与统计**：`GET /music_data`、`GET /chart_stats`、`GET /rating_ranking`、`POST /query/plate`。
 
 ### 1.3 封面 URL 规则（[clients/cover.py](../clients/cover.py)）
 - 水鱼官方封面路径要求 **5 位数字补零**：`https://www.diving-fish.com/covers/{cid:05d}.png`。
@@ -35,12 +35,16 @@
   2. `{song_id:05d}.jpg`、（若 `>=10000`）`{song_id - 10000:05d}.jpg`
   3. 落雪封面 CDN `https://assets2.lxns.net/maimai/jacket/{lxns_id}.png`（通过 `df_id_to_lxns(song_id)` 转换）
 
+水鱼 `fc_dist` 按非 FC、FC、FC+、AP、AP+ 排列。`ginfo` 使用五项总和作分母，展示后四项的互斥占比。缺失或总和为零时省略。
+
 ### 1.4 现行 maimai DX Rating 与版牌规则
 - **单曲 Rating 公式**（`MusicDataManager.compute_ra` & [render/b50.py](../render/b50.py) 速查表）：
   $$\text{Ra} = \lfloor \text{ds} \times \frac{\min(\text{achievements}, 100.5)}{100} \times \text{factor} \rfloor + (1\text{ if AP else }0)$$
   核心系数：`100.5%→22.4`、`100.4999%→22.2`、`100.0%→21.6`、`99.5%→21.1`、`99.0%→20.8`、`98.0%→20.3`、`97.0%→20.0`、`94.0%→16.8`、`90.0%→15.2`、`80.0%→13.6`。
+- **分表显示**：14000 起每 250 分一星，每千分重置。15000 为虹，16000 为虹·極，16750 以上封顶四星。
 - **版牌版本映射与判定规则**（[commands/mai_table.py](../commands/mai_table.py)）：
   - 覆盖完整国服版本与别名：`舞萌DX`（`舞萌DX`、`maimai でらっくす`、`maimai でらっくす PLUS`）、`舞萌DX 2021`（`Splash`/`Splash PLUS`）、`2022`（`UNiVERSE`/`UNiVERSE PLUS`）、`2023`（`FESTiVAL`/`FESTiVAL PLUS`）、`2024`（`BUDDiES`/`BUDDiES PLUS`）、`2025`（`PRiSM`/`PRiSM PLUS`）、`2026`（`CiRCLE`/`CiRCLE PLUS`）及更早期世代（真~舞、丸、镜等）。
+  - 镜兼容 PRiSM PLUS，丸（环、圆）覆盖 CiRCLE 与 PLUS，魔覆盖 MAGiCAL 和国服 2026 / 2027。日文前缀后有无空格均可匹配。
   - 评价判定：
     - **极**：`fc` 非空（任意 FC / FC+ / AP / AP+）
     - **将**：达成率 `>= 100.0`（SSS 及以上）
@@ -58,8 +62,14 @@
 - API 基址：`https://maimai.lxns.net/api/v0`
 - 素材 CDN：`https://assets2.lxns.net/maimai/...` 与 `https://assets2.lxns.net/chunithm/...`
 - 认证方式分为两路（[commands/score_common.py](../commands/score_common.py) `resolve_lxns_player()`）：
-  1. **用户 OAuth2（优先）**：`Authorization: Bearer <access_token>` 调用 `/oauth/maimai/player`、`/oauth/maimai/player/bests`、`/oauth/chunithm/player/bests` 等；token 交换/刷新端点 `POST /oauth/token` 动态读取服务端 `expires_in`（默认 900s），到期前 60s 内由 `PluginRuntime.get_lxns_token()` 加 per-user 锁自动续期。
+  1. **用户 OAuth2（优先）**：`Authorization: Bearer <access_token>` 调用 `/user/maimai/player`、`/user/maimai/player/bests`、`/user/chunithm/player/bests` 等；token 交换/刷新端点 `POST /oauth/token` 动态读取服务端 `expires_in`（默认 900s），到期前 60s 内由 `PluginRuntime.get_lxns_token()` 加 per-user 锁自动续期。
   2. **开发者 API（按 QQ / 好友码公开查询）**：`Authorization: <lxns_dev_key>` 调用 `/maimai/player/qq/{qq}`、`/maimai/player/{fc}/bests`（`minfo` 按标准/DX 两类各查一次并合并结果；`403` 映射为 `UserDisabledQueryError`）。
+
+显式好友码优先于本人 OAuth。指定好友码时只使用开发者查询。
+- 两款游戏的 `/{game}/song/list` 优先传 `all=true`，包含历史删除曲与未上线曲，失败后无参重试。不要同时传 `version`。
+- `ap50` 请求 `/maimai/player/{fc}/bests/ap` 或 `/user/maimai/player/bests/ap`，复用 B50 图片与 Markdown 回退。
+- `r50` / `recent` 优先请求 `/user/{game}/player/recents`（OAuth），失败或开发者路径回退 `/{game}/player/{fc}/recents`。
+- 成绩上传历史与底分趋势使用 `/{game}/player/{fc}/score/history`、`/user/{game}/player/score/history` 或玩家趋势接口，缺失时基于全量成绩 `upload_time` 按日推演阶段峰值曲线；详见[舞萌文档](https://maimai.lxns.net/docs/api/maimai)与[中二文档](https://maimai.lxns.net/docs/api/chunithm)。
 
 ### 2.2 曲目 ID 映射（重要坑点）
 源码：[core/utils.py](../core/utils.py)
@@ -69,8 +79,11 @@
   - `df_id_to_lxns(df_id)`：`10000 <= df_id < 100000` 时减去 `10000`；`>=100000` 或 `<10000` 原样返回。
 
 ### 2.3 素材 CDN 与 CHUNITHM 公式
-- **maimai 头像**（B50 顶部名片使用）：`https://assets2.lxns.net/maimai/icon/{icon_id}.png`（缓存至 `static/avatars/lxns_icon_{id}.png`）。
-- **CHUNITHM Rating**：实现在 `data/chu_data.py` 的 `chu_rating(level_value, score)`，遵循 CHUNITHM NEW+ 分段规则并按街机规范截断保留至两位小数（`SSS+` 上限 `level_value + 2.15`）。
+- **在线玩家视觉素材**（由 `CoverCache.get_image_url()` 并发拉取并按游戏缓存至 `static/avatars/` 或 `chunithm/avatars/`，超时或 404 时由调用方处理缺图）：
+  - maimai 头像 / 姓名框 / 背景框：`https://assets2.lxns.net/maimai/{icon|plate|frame}/{id}.png`
+  - CHUNITHM 角色 / 姓名框：`https://assets2.lxns.net/chunithm/{character|plate}/{id}.png`
+- **段位贴图索引对齐**（`render/sprites.py` `mai_course_sprite_index`）：落雪 `course_rank` 直接对应 `0..23`（`11=真传`、`12..21=真初段..真十段`、`22=真皆传`、`23=里皆传`）；水鱼 `additional_rating` 在 `>=11` 时映射 `+1` 对齐。
+- **CHUNITHM Rating**：实现在 `data/unified.py` / `data/chu_data.py` 的 `chu_rating(level_value, score)`，遵循 CHUNITHM NEW+ 分段规则并按街机规范截断保留至两位小数（`SSS+` 上限 `level_value + 2.15`）。
 
 ---
 
@@ -115,3 +128,11 @@
 
 - **数据拉取**：`GET https://www.yuzuchan.moe/api/maimaidx/maimaidxalias` 获取全部曲目别名映射；管理命令 `aliasadd`、`aliasvote`、`aliasstatus` 分别对接 `/applyalias`、`/agreeuser`、`/aliasstatus`。
 - **实时推送（`AliasPushService`）**：配置 `enable_alias_push=true` 与 `alias_push_uuid` 后连接 `wss://www.yuzuchan.moe/ws/alias/{uuid}`（走 `http_proxy`），向开启推送的群聊发送新别名审核/通过通知；插件 `terminate()` 时优雅取消并 `await` 退出后台任务。
+
+
+## 6. 公开收藏目录与定数快照
+
+- `LxnsAPI._public_get` 无需用户认证。舞萌请求 `/maimai/{plate|icon|trophy}/list`，中二请求 `/chunithm/{plate|character|trophy}/list`。响应数组对应 `plates`、`icons`、`characters`、`trophies`。成功结果按游戏和类别缓存一小时，刷新失败可沿用已有数据。
+- `commands/prober_ext.py` 按页并发拉取最多 12 个头像。缓存键为 `lxns_{game}_{kind}_{id}`，单图失败保留名称和 ID，缺少 `get_image_url` 时使用每页 20 项的文本列表。
+- 管理员执行 `更新定数历史` 时，`clients/ds_history.py` 经代理读取 [maimaiinfo](https://raw.githubusercontent.com/Dale2003/maimaiinfo/main/static/dschange.json) 和 [otoge-db](https://raw.githubusercontent.com/zvuc/otoge-db/master/chunithm/data/music-ex.json)，不携带查分器凭据。`data/ds_history.py` 分游戏转换并保存到 `<plugin_data>/ds_history_cache/`，失败的一侧保留旧数据，临时客户端在 `finally` 关闭。
+- 离线基线为 `data/mai_ds_history.json`（1881 首）与 `data/chu_ds_history.json`（1823 首）。单曲卡、定数历史和日服表共用该索引，查询时无需访问上述下载地址。

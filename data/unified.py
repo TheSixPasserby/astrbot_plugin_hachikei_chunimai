@@ -10,11 +10,76 @@ from ..core.utils import MAIMAI_DIFF_LABELS, df_id_to_lxns, lxns_id_to_df
 # CHUNITHM 难度标签（索引 0..5）
 CHU_DIFF_LABELS = ["BASIC", "ADVANCED", "EXPERT", "MASTER", "ULTIMA", "WORLD'S END"]
 
+CHU_RANK_THRESHOLDS = [
+    (1009000, "SSS+"), (1007500, "SSS"), (1005000, "SS+"), (1000000, "SS"),
+    (990000, "S+"), (975000, "S"), (950000, "AAA"), (925000, "AA"),
+    (900000, "A"), (800000, "BBB"), (700000, "BB"), (600000, "B"),
+    (500000, "C"), (0, "D"),
+]
+
+CHU_CLEAR_LABELS = {
+    "catastrophy": "CATASTROPHY", "absolute": "ABSOLUTE", "brave": "BRAVE",
+    "hard": "HARD", "clear": "CLEAR", "failed": "FAILED",
+}
+
+CHU_FC_LABELS = {
+    "alljusticecritical": "AJC", "alljustice": "AJ", "fullcombo": "FC",
+}
+
+CHU_CHAIN_LABELS = {
+    "fullchain": "铂FC", "fullchain2": "金FC",
+}
+
+
+def chu_rank_label(score: int) -> str:
+    for threshold, label in CHU_RANK_THRESHOLDS:
+        if score >= threshold:
+            return label
+    return "D"
+
+
+def chu_rating(level_value: float, score: int) -> float:
+    """计算 CHUNITHM 单曲 Rating（CHUNITHM NEW+ 现行标准，街机截断至两位小数）。"""
+    if score >= 1009000:
+        rating = level_value + 2.15
+    elif score >= 1007500:
+        rating = level_value + 2.0 + (score - 1007500) / 10000
+    elif score >= 1005000:
+        rating = level_value + 1.5 + (score - 1005000) / 5000
+    elif score >= 1000000:
+        rating = level_value + 1.0 + (score - 1000000) / 10000
+    elif score >= 975000:
+        rating = level_value + (score - 975000) / 25000
+    elif score >= 925000:
+        rating = level_value - 3.0 + (score - 925000) / 50000 * 3.0
+    elif score >= 900000:
+        rating = level_value - 5.0 + (score - 900000) / 25000 * 2.0
+    elif score >= 800000:
+        half = (level_value - 5.0) / 2
+        rating = half + (score - 800000) / 100000 * half
+    elif score >= 500000:
+        rating = (score - 500000) / 300000 * ((level_value - 5.0) / 2)
+    else:
+        rating = 0.0
+
+    # 街机游戏中 Rating 计算截断保留到小数点后两位
+    return max(0.0, int(rating * 100 + 1e-9) / 100.0)
+
+
 __all__ = [
     "MAIMAI_DIFF_LABELS",
     "CHU_DIFF_LABELS",
+    "CHU_RANK_THRESHOLDS",
+    "CHU_CLEAR_LABELS",
+    "CHU_FC_LABELS",
+    "CHU_CHAIN_LABELS",
+    "chu_rank_label",
+    "chu_rating",
     "UnifiedScore",
     "compute_dx_stars",
+    "compute_mai_b40_ra",
+    "bump_mai_ideal_achievement",
+    "bump_chu_ideal_score",
     "lxns_id_to_df",
     "df_id_to_lxns",
     "from_divingfish_chart",
@@ -66,6 +131,12 @@ class UnifiedScore:
     clear: str = ""
     full_combo: str = ""
     full_chain: str = ""
+    genre: str = ""
+    version: str = ""
+    charter: str = ""
+    fit_diff: float | None = None
+    is_new: bool = False
+    upload_time: str = ""
 
 
 def _maimai_level_label(level_index: int) -> str:
@@ -134,4 +205,35 @@ def from_chunithm(s: dict, *, ds: float | None = None) -> UnifiedScore:
         clear=s.get("clear", "") or "",
         full_combo=s.get("full_combo", "") or "",
         full_chain=s.get("full_chain", "") or "",
+    )
+
+
+def compute_mai_b40_ra(ds: float, achievements: float) -> int:
+    coefficients = (
+        (100.5, 14),
+        (100, 13.5),
+        (99.5, 13.2),
+        (99, 13),
+        (98, 12.7),
+        (97, 12.5),
+        (94, 10.5),
+        (90, 9.5),
+        (80, 8.5),
+        (75, 7.5),
+        (70, 7),
+        (60, 6),
+        (50, 5),
+        (0, 0),
+    )
+    factor = next((f for a, f in coefficients if achievements >= a), 0)
+    return int(ds * min(100.5, achievements) * factor / 100 + 1e-9)
+
+
+def bump_mai_ideal_achievement(ach: float) -> float:
+    return next((x for x in (80.0, 90.0, 94.0, 97.0, 98.0, 99.0, 99.5, 100.0, 100.5) if x > ach), 100.5)
+
+
+def bump_chu_ideal_score(score: int) -> int:
+    return next(
+        (x for x in (975000, 990000, 1000000, 1005000, 1007500, 1009000, 1010000) if x > score), 1010000
     )

@@ -6,12 +6,15 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from ..core.errors import MaimaiError, describe_error
-from ..core.event import markdown_result, plain_result
+from ..core.event import image_result, markdown_result, plain_result
 from ..core.logging import get_logger
 from ..core.utils import DIFF_INDEX_TO_LABEL, MAIMAI_DIFF_LABELS
 from ..data.mai_data import LEVEL_LIST, MusicDataManager, achievements_label, music_by_plan
 from ..data.unified import from_lxns_maimai
-from .score_common import resolve_lxns_player
+from ..data.filters import VERSION_MAP as _VERSION_MAP
+from ..data.plates import resolve_mai_plate_id
+from ..render.plate_preview import render_plate_progress_card
+from .score_common import fetch_player_asset, render_image_async, resolve_lxns_player
 
 if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
@@ -25,7 +28,7 @@ _TABLE_EN_RE = re.compile(r"^maitable(?:\s+(.+))?$", re.I)
 _RISE_CN_RE = re.compile(r"^我要在?([0-9]+\+?)?[上加\+]([0-9]+)?分\s?(.+)?$")
 _RISE_EN_RE = re.compile(r"^mairise(?:\s+([0-9]+\+?))?(?:\s+([0-9]+))?(?:\s+(.+))?$", re.I)
 _PLATE_RE = re.compile(
-    r"^([真超檄橙暁晓桃櫻樱紫菫堇白雪輝辉舞霸熊華华爽煌星宙祭祝双宴彩镜丸])"
+    r"^([真超檄橙暁晓桃櫻樱紫菫堇白雪輝辉舞霸熊華华爽煌星宙祭祝双宴彩镜丸环圆魔])"
     r"(舞舞|舞者|霸者|[極极将神舞者])进度\s?(.+)?$"
 )
 _LEVEL_PROG_RE = re.compile(
@@ -39,47 +42,6 @@ _RANK_THRESHOLDS = {
     "bbb": 75.0, "bb": 70.0, "b": 60.0, "c": 50.0, "d": 0.0,
 }
 
-# 版牌代号 -> 水鱼 version_labels（同时覆盖旧版英文名与国服 舞萌DX 202x 命名）
-_OLD_CLASSIC_VERSIONS = [
-    "maimai", "maimai PLUS", "maimai GreeN", "maimai GreeN PLUS",
-    "maimai ORANGE", "maimai ORANGE PLUS", "maimai PiNK", "maimai PiNK PLUS",
-    "maimai MURASAKi", "maimai MURASAKi PLUS", "maimai MiLK", "maimai MiLK PLUS",
-    "maimai FiNALE",
-]
-_VERSION_MAP: dict[str, list[str]] = {
-    "真": ["maimai", "maimai PLUS"],
-    "超": ["maimai GreeN"],
-    "檄": ["maimai GreeN PLUS"],
-    "橙": ["maimai ORANGE"],
-    "暁": ["maimai ORANGE PLUS"],
-    "晓": ["maimai ORANGE PLUS"],
-    "桃": ["maimai PiNK"],
-    "櫻": ["maimai PiNK PLUS"],
-    "樱": ["maimai PiNK PLUS"],
-    "紫": ["maimai MURASAKi"],
-    "菫": ["maimai MURASAKi PLUS"],
-    "堇": ["maimai MURASAKi PLUS"],
-    "白": ["maimai MiLK"],
-    "雪": ["maimai MiLK PLUS", "MiLK PLUS"],
-    "輝": ["maimai FiNALE"],
-    "辉": ["maimai FiNALE"],
-    "舞": _OLD_CLASSIC_VERSIONS,
-    "霸": _OLD_CLASSIC_VERSIONS,
-    "熊": ["舞萌DX", "maimai でらっくす"],
-    "華": ["舞萌DX", "maimai でらっくす PLUS"],
-    "华": ["舞萌DX", "maimai でらっくす PLUS"],
-    "爽": ["舞萌DX 2021", "maimai でらっくす Splash"],
-    "煌": ["舞萌DX 2021", "maimai でらっくす Splash PLUS"],
-    "宙": ["舞萌DX 2022", "maimai でらっくす UNiVERSE"],
-    "星": ["舞萌DX 2022", "maimai でらっくす UNiVERSE PLUS"],
-    "祭": ["舞萌DX 2023", "maimai でらっくす FESTiVAL"],
-    "祝": ["舞萌DX 2023", "maimai でらっくす FESTiVAL PLUS"],
-    "双": ["舞萌DX 2024", "maimai でらっくす BUDDiES"],
-    "宴": ["舞萌DX 2024", "maimai でらっくす BUDDiES PLUS"],
-    "彩": ["舞萌DX 2025", "maimai でらっくす PRiSM"],
-    "镜": ["舞萌DX 2025", "舞萌DX 2026", "maimai でらっくす CiRCLE", "maimai でらっくす PRiSM PLUS"],
-    "丸": ["舞萌DX 2026", "maimai でらっくす CiRCLE"],
-}
 _RANK_MAP = {
     "極": "極", "极": "極",
     "将": "将",
@@ -140,22 +102,36 @@ def _check_plate_rank(record: Any, rank: str) -> bool:
 async def mai_rating_table_handler(
     event: AstrMessageEvent,
     data_mgr: MusicDataManager,
+    cover_cache=None,
+    *,
+    arg: str | None = None,
     **_: Any,
 ):
     """X定数表 / maitable <等级>。"""
     text = event.get_message_str().strip()
-    m = _TABLE_EN_RE.match(text) or _TABLE_CN_RE.match(text)
-    if not m:
-        return
-
-    level = (m.group(1) or "").strip()
+    text = text.lstrip("/").replace("舞萌定数表", "maitable", 1)
+    level = arg
+    if level is None:
+        m = _TABLE_EN_RE.match(text) or _TABLE_CN_RE.match(text)
+        if not m:
+            return
+        level = (m.group(1) or "").strip()
     if not level:
         yield plain_result(event, f"用法：maitable <等级> 或 <等级>定数表\n可用：{', '.join(LEVEL_LIST)}")
         return
-    if level not in LEVEL_LIST:
-        yield plain_result(event, f"无效等级。可用：{', '.join(LEVEL_LIST)}")
-        return
+    if (cover_cache and not _.get("markdown")) or level not in LEVEL_LIST:
+        from .prober_ext import table_result, QueryError
 
+        try:
+            yield await table_result(
+                event, data_mgr, None if _.get("markdown") else cover_cache, "maimai", level, rt=_.get("rt")
+            )
+        except QueryError as exc:
+            yield plain_result(event, str(exc))
+        except Exception as exc:
+            logger.warning(f"舞萌定数表查询失败 ({type(exc).__name__})")
+            yield plain_result(event, "查询失败，请检查曲库和账号授权。")
+        return
     plan = music_by_plan(data_mgr.music_list, level)
     if not plan:
         yield plain_result(event, f"没有 {level} 等级的歌曲。")
@@ -223,7 +199,8 @@ async def mai_rise_score_handler(
                 u = from_lxns_maimai(s)
                 all_charts.append((str(u.music_id), u))
         else:
-            user_info = await api.query_user_b50(qqid=qq, username=username, token=token)
+            user_info = (await api.query_user_b50(username=username) if username
+                         else await api.query_user_b50(qqid=qq, token=token))
             if not user_info.charts:
                 yield plain_result(event, "未找到游玩记录。请先绑定查分器。")
                 return
@@ -267,6 +244,7 @@ async def mai_plate_progress_handler(
     data_mgr: MusicDataManager,
     qq: int | None = None,
     token: str | None = None,
+    cover_cache=None,
     **_: Any,
 ):
     """版牌进度（已绑水鱼 Token 时优先调用现代 GET /player/records?plate=...）。"""
@@ -287,18 +265,48 @@ async def mai_plate_progress_handler(
             return
 
         if token and not username:
-            plate_name = f"{version_char}{rank_char}"
+            plate_name = ("丸" if version_char in ("环", "圆") else version_char) + rank_char
             records = await api.query_player_records(import_token=token, plate=plate_name)
         else:
-            records = await api.query_user_plate(qqid=qq, username=username, version=versions)
+            records = await api.query_user_plate(qqid=None if username else qq, username=username, version=versions)
         total = len(records)
         completed = sum(1 for r in records if _check_plate_rank(r, rank))
         pct = (completed / total * 100) if total > 0 else 0
+        if cover_cache is not None:
+            try:
+                name = version_char + rank_char
+                pid, _ = resolve_mai_plate_id(name, versions=versions, plate_goal=rank)
+                plate = await fetch_player_asset(cover_cache, "maimai", "plate", pid) if pid else None
+                labels = ("BAS", "ADV", "EXP", "MAS", "Re:MAS")
+                counts = [0] * 5
+                done = [0] * 5
+                remaining = []
+                songs = set()
+                for record in records:
+                    idx = record.level_index
+                    songs.add(record.song_id)
+                    counts[idx] += 1
+                    if _check_plate_rank(record, rank):
+                        done[idx] += 1
+                    elif len(remaining) < 5:
+                        remaining.append(f"[{labels[idx]}] {record.title}")
+                stats = list(zip(labels, done, counts))
+                pic = await render_image_async(
+                    render_plate_progress_card, name, pid, plate, total_songs=len(songs),
+                    diff_stats=stats if counts[4] else stats[:4], remaining_examples=remaining,
+                    player_name=username or "", label="版牌进度",
+                )
+                if pic:
+                    yield image_result(event, pic)
+                    return
+            except Exception:
+                logger.exception("版牌进度图生成失败，回退文字")
         yield plain_result(
             event,
             f"📋 {version_char}{rank_char}进度\n"
             f"已完成: {completed}/{total} ({pct:.1f}%)\n"
-            f"未完成: {total - completed}",
+            f"未完成: {total - completed}\n"
+            f"发送 {version_char}{rank_char}完成表 查看带官方牌子实图的完成表。",
         )
 
     except MaimaiError as e:
@@ -330,8 +338,24 @@ async def mai_level_progress_handler(
         username = m.group(5)
 
         threshold = _rank_threshold(rank_str) if rank_str else None
-        user_info = await api.query_user_b50(qqid=qq, username=username, token=token)
-        if not user_info.charts:
+        if token and not username:
+            all_charts = await api.query_player_records(import_token=token)
+        elif username:
+            user_info = await api.query_user_b50(username=username)
+            all_charts = (
+                (user_info.charts.sd or []) + (user_info.charts.dx or [])
+                if user_info.charts
+                else []
+            )
+        else:
+            user_info = await api.query_user_b50(qqid=qq, token=token)
+            all_charts = (
+                (user_info.charts.sd or []) + (user_info.charts.dx or [])
+                if user_info.charts
+                else []
+            )
+
+        if not all_charts:
             yield plain_result(event, "未找到游玩记录。")
             return
 
@@ -343,7 +367,6 @@ async def mai_level_progress_handler(
             if lv == level
         ]
 
-        all_charts = (user_info.charts.sd or []) + (user_info.charts.dx or [])
         chart_map = {(c.song_id, c.level_index): c for c in all_charts}
 
         reached = []

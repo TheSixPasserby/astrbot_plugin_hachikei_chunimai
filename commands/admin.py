@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING
 
@@ -238,15 +239,28 @@ class AdminService:
             yield self._message(event, "需要管理员权限。")
             return
         try:
-            await self.rt.music_data.load_all()
-            self.rt.music_data_ready = len(self.rt.music_data.music_list) > 0
-            await self.rt.chu_data.load_all()
-            self.rt.chu_data_ready = len(self.rt.chu_data.songs) > 0
-            yield self._message(
-                event,
+            mai_res, chu_res = await asyncio.gather(
+                self.rt.music_data.load_all(),
+                self.rt.chu_data.load_all(),
+                return_exceptions=True,
+            )
+            errors: list[str] = []
+            if isinstance(mai_res, Exception):
+                errors.append(f"maimai 更新失败：{mai_res}")
+            else:
+                self.rt.music_data_ready = len(self.rt.music_data.music_list) > 0
+            if isinstance(chu_res, Exception):
+                errors.append(f"CHUNITHM 更新失败：{chu_res}")
+            else:
+                self.rt.chu_data_ready = len(self.rt.chu_data.songs) > 0
+
+            msg = (
                 f"✅ 数据已更新：maimai {len(self.rt.music_data.music_list)} 首歌曲 / "
                 f"{len(self.rt.music_data.alias_list)} 条别名，"
-                f"CHUNITHM {len(self.rt.chu_data.songs)} 首歌曲",
+                f"CHUNITHM {len(self.rt.chu_data.songs)} 首歌曲"
             )
+            if errors:
+                msg += "\n⚠️ " + "；".join(errors)
+            yield self._message(event, msg)
         except Exception as e:
             yield self._message(event, f"更新失败：{e}")

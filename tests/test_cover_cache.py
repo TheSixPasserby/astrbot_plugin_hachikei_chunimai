@@ -68,3 +68,20 @@ def test_chunithm_candidate_urls(tmp_path):
     cache = CoverCache(tmp_path, game="chunithm")
     urls = cache._candidate_urls(800)
     assert urls == ["https://assets2.lxns.net/chunithm/jacket/800.png"]
+
+
+def test_corrupt_file_and_non_image_response_retry(tmp_path):
+    cache = _make_cache(tmp_path)
+    cache.path(42).write_bytes(b"broken")
+    fetch = cache._fetch
+    urls = []
+
+    async def retry(url):
+        urls.append(url)
+        return b"<html>" if len(urls) == 1 else await fetch(url)
+
+    cache._fetch = retry
+    assert asyncio.run(cache.get(42)).size == (10, 10)
+    assert len(urls) == 2
+    assert asyncio.run(cache.get(42)).size == (10, 10)
+    assert len(urls) == 2

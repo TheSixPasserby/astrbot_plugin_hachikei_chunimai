@@ -27,3 +27,19 @@ def test_render_help_returns_image():
 def test_render_help_with_group_game():
     img = render_help(HELP_SECTIONS, current_game="chunithm", group_game="maimai")
     assert img.width > 0
+
+
+def test_help_last_row_fits(monkeypatch):
+    from PIL import ImageDraw
+
+    rows = []
+    original = ImageDraw.ImageDraw.text
+
+    def record(self, xy, text, *args, **kwargs):
+        rows.append((text, xy[1]))
+        return original(self, xy, text, *args, **kwargs)
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", record)
+    img = render_help(HELP_SECTIONS)
+    assert any("ap50" in text for text, _ in rows)
+    assert max(y for _, y in rows) + 30 <= img.height

@@ -6,17 +6,12 @@ import asyncio
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
-from ..clients.cover import CoverCache
-from ..clients.divingfish import MaimaiAPI
-from ..clients.lxns import LxnsAPI
-from ..clients.qqbot_panel import QQBotPanelClient
-from ..data.chu_data import ChuDataManager
-from ..data.mai_data import MusicDataManager
+from .errors import TokenError
 from .event import extract_at_qq, group_id, user_key
 from .logging import get_logger
-from .storage import GroupConfigStore, UserStore
+from .storage import ArcadeStore, GroupConfigStore, UserStore
 
 if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
@@ -50,6 +45,15 @@ class UserCredentials:
 class PluginRuntime:
     """插件级单一运行时上下文，消除 main.py 与各 service 之间零散的回调胶水。"""
 
+    _build_services: ClassVar[Callable]
+    _qr_factory: ClassVar[Callable]
+
+    @classmethod
+    def configure_factories(cls, build_services: Callable, qr_factory: Callable) -> None:
+        """由包入口注入工厂，业务依赖随运行时实例创建。"""
+        cls._build_services = staticmethod(build_services)
+        cls._qr_factory = staticmethod(qr_factory)
+
     def __init__(self, context: Any, config: dict | None, data_dir: Path) -> None:
         self.context = context
         self.config: dict = config if isinstance(config, dict) else {}
@@ -60,25 +64,10 @@ class PluginRuntime:
         self.timeout: int = self._int_config("request_timeout_seconds", 30)
         self.http_proxy: str = self.config.get("http_proxy", "") or ""
 
-        self.api = MaimaiAPI(timeout=self.timeout, http_proxy=self.http_proxy)
-        self.lxns = LxnsAPI(timeout=self.timeout, http_proxy=self.http_proxy)
-        self.qqbot_panel = QQBotPanelClient(timeout=self.timeout, http_proxy=self.http_proxy)
         self.user_store = UserStore(self.data_dir)
         self.group_store = GroupConfigStore(self.data_dir)
-        self.music_data = MusicDataManager(self.api, self.data_dir)
-        self.chu_data = ChuDataManager(self.lxns, self.data_dir)
-        self.mai_covers = CoverCache(
-            self.music_data.cover_dir,
-            game="maimai",
-            lxns=self.lxns,
-            http_proxy=self.lxns.http_proxy,
-        )
-        self.chu_covers = CoverCache(
-            self.chu_data.cover_dir,
-            game="chunithm",
-            lxns=self.lxns,
-            http_proxy=self.lxns.http_proxy,
-        )
+        self.arcade_store = ArcadeStore(self.data_dir)
+        self._build_services(self)
 
         self.music_data_ready = False
         self.chu_data_ready = False
@@ -142,6 +131,9 @@ class PluginRuntime:
 
     def get_prober(self, event: AstrMessageEvent, game: str) -> str:
         gid = self.group_id(event)
+        pref = self.user_store.get_pref(self.user_key(event), f"prober_{game}")
+        if pref in ("divingfish", "lxns"):
+            return pref
         return self.group_store.get_prober(game, gid)
 
     def get_qq(self, event: AstrMessageEvent) -> int | None:
@@ -188,6 +180,8 @@ class PluginRuntime:
                     new_token, new_refresh, expires_in = await self.lxns.oauth_refresh(
                         refresh_token, client_id, client_secret
                     )
+                    if token != self.user_store.get_lxns_token(ukey):
+                        return self.user_store.get_lxns_token(ukey)
                     new_expires = time.time() + expires_in
                     await self.user_store.set_lxns_token(
                         ukey, new_token, new_refresh, expires_at=new_expires
@@ -199,6 +193,10 @@ class PluginRuntime:
             return token
 
     async def resolve_credentials(self, event: AstrMessageEvent) -> UserCredentials:
+        at_qq = extract_at_qq(event)
+        if at_qq is not None:
+            # 显式 @他人 时不得携带调用者自己的 token，避免覆盖目标好友查询
+            return UserCredentials(qq=at_qq, df_token="", lxns_token="")
         lxns_token = await self.get_lxns_token(event)
         return UserCredentials(
             qq=self.get_qq(event),
@@ -220,20 +218,21 @@ class PluginRuntime:
         mai_alias_src = self.config.get("mai_alias_source", "yuzuchan")
         self.music_data.configure_alias(source=mai_alias_src, lxns=self.lxns)
 
-        try:
-            await self.music_data.load_all()
+        await asyncio.gather(*(asyncio.to_thread(self.ds_history.load, g) for g in ("maimai", "chunithm")))
+        mai_task = self.music_data.load_all()
+        chu_task = self.chu_data.load_all()
+        mai_res, chu_res = await asyncio.gather(mai_task, chu_task, return_exceptions=True)
+        if isinstance(mai_res, Exception):
+            logger.error(f"加载歌曲数据失败: {mai_res}")
+        else:
             self.music_data_ready = len(self.music_data.music_list) > 0
-        except Exception as e:
-            logger.error(f"加载歌曲数据失败: {e}")
-
-        try:
-            await self.chu_data.load_all()
+        if isinstance(chu_res, Exception):
+            logger.error(f"加载 CHUNITHM 数据失败: {chu_res}")
+        else:
             self.chu_data_ready = len(self.chu_data.songs) > 0
-        except Exception as e:
-            logger.error(f"加载 CHUNITHM 数据失败: {e}")
 
         try:
-            from ..clients.qr_sync import QRSyncService
+            QRSyncService = self._qr_factory
             df_client_id = self.config.get("divingfish_client_id", "")
             df_client_secret = self.config.get("divingfish_client_secret", "")
             self.qr_sync = QRSyncService(
@@ -329,31 +328,39 @@ class PluginRuntime:
         client_secret = self.config.get("lxns_client_secret", "")
         expired: set[str] = set()
 
-        for ukey, token in all_tokens.items():
-            refresh_token = self.user_store.get_lxns_refresh_token(ukey)
-            if refresh_token and client_id and client_secret:
-                try:
-                    new_token, new_refresh, expires_in = await self.lxns.oauth_refresh(
-                        refresh_token, client_id, client_secret
-                    )
-                    await self.user_store.set_lxns_token(
-                        ukey, new_token, new_refresh, expires_at=time.time() + expires_in
-                    )
-                    token = new_token
-                    logger.debug(f"落雪 token 已刷新 ({ukey})")
-                except Exception as e:
-                    logger.debug(f"落雪 token 刷新失败，尝试旧 token ({ukey}): {e}")
+        sem = asyncio.Semaphore(5)
 
-            try:
-                await self.lxns.oauth_get_player(token, "maimai")
-            except Exception as e:
-                err_str = str(e).lower()
-                if "401" in err_str or "unauthorized" in err_str or "invalid" in err_str:
-                    expired.add(ukey)
-                    await self.user_store.remove_lxns_token(ukey)
-                    logger.warning(f"落雪 token 失效 ({ukey}): {e}")
-                else:
-                    logger.debug(f"落雪 token 验证跳过（非认证错误）({ukey}): {e}")
+        async def _check_one(ukey: str, token: str) -> None:
+            async with sem, self._refresh_locks.setdefault(ukey, asyncio.Lock()):
+                if token != self.user_store.get_lxns_token(ukey):
+                    return
+                refresh_token = self.user_store.get_lxns_refresh_token(ukey)
+                if refresh_token and client_id and client_secret:
+                    try:
+                        new_token, new_refresh, expires_in = await self.lxns.oauth_refresh(
+                            refresh_token, client_id, client_secret
+                        )
+                        if token != self.user_store.get_lxns_token(ukey):
+                            return
+                        await self.user_store.set_lxns_token(
+                            ukey, new_token, new_refresh, expires_at=time.time() + expires_in
+                        )
+                        token = new_token
+                        logger.debug(f"落雪 token 已刷新 ({ukey})")
+                    except Exception as e:
+                        logger.debug(f"落雪 token 刷新失败，尝试旧 token ({ukey}): {e}")
+
+                try:
+                    await self.lxns.oauth_get_player(token, "maimai")
+                except Exception as e:
+                    if isinstance(e, TokenError) and token == self.user_store.get_lxns_token(ukey):
+                        expired.add(ukey)
+                        await self.user_store.remove_lxns_token(ukey)
+                        logger.warning(f"落雪 token 失效 ({ukey}): {e}")
+                    else:
+                        logger.debug(f"落雪 token 验证跳过（非认证错误）({ukey}): {e}")
+
+        await asyncio.gather(*(_check_one(ukey, token) for ukey, token in all_tokens.items()))
 
         if expired:
             logger.warning(f"落雪 token 失效 {len(expired)} 个，已自动清除")

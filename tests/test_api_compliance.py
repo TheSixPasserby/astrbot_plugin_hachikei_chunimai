@@ -247,3 +247,116 @@ def test_lxns_mai_minfo_passes_song_type_and_chu_minfo_uses_chu_scores(tmp_path)
     chu_mgr.songs[500] = ChuSong({"id": 500, "title": "中二测试曲", "difficulties": []})
     out_chu = asyncio.run(_collect(chu_minfo_handler(_Ev("chuminfo 500"), _FakeLxns(), chu_mgr, qq=123)))
     assert out_chu and "EXPERT" in out_chu[0] and "MASTER" in out_chu[0]
+
+
+def test_lxns_2026_requests():
+    calls = []
+
+    class Session:
+        closed = False
+
+        def get(self, url, **kwargs):
+            calls.append((url.removeprefix(LxnsAPI.BASE_URL), kwargs))
+            return _FakeResp(200, {"success": True, "data": {"songs": []}})
+
+    async def run():
+        api = LxnsAPI()
+        api._session = Session()
+        api.configure(dev_key="app")
+        await api.mai_song_list(all=True, notes=False)
+        await api.chu_song_list(all=False, version=123)
+        await api.oauth_get_ap_bests("alice")
+        await api.mai_score_history(1, song_id=5, song_type="dx", level_index=0)
+        await api.chu_score_history(2, song_name="test", level_index=3)
+        await api.oauth_get_score_history("bob", "chunithm", song_id=4, level_index=1)
+        await api.oauth_get_score_history("alice", "maimai")
+
+    asyncio.run(run())
+    assert [p for p, _ in calls] == [
+        "/maimai/song/list", "/chunithm/song/list", "/user/maimai/player/bests/ap",
+        "/maimai/player/1/score/history", "/chunithm/player/2/score/history",
+        "/user/chunithm/player/score/history", "/user/maimai/player/score/history",
+    ]
+    assert calls[0][1]["params"] == {"all": "true", "notes": "false"}
+    assert calls[1][1]["params"] == {"all": "false", "version": 123}
+    assert calls[3][1]["params"]["level_index"] == 0
+    assert calls[5][1]["params"]["song_id"] == 4
+    assert [kw["headers"]["Authorization"] for _, kw in calls[2:]] == [
+        "Bearer alice", "app", "app", "Bearer bob", "Bearer alice",
+    ]
+
+
+def test_full_song_list_and_deleted_constants(tmp_path):
+    from unittest.mock import AsyncMock, call
+
+    lxns = LxnsAPI()
+    dx = {"difficulty": 3, "level_value": 14.2}
+    std = {"difficulty": 3, "level_value": 12.5}
+    mai = {"songs": [{"id": 5, "disabled": True, "difficulties": {"standard": [std], "dx": [dx]}}]}
+    chu = {"songs": [{"id": 5, "disabled": True, "difficulties": [std]}]}
+    lxns.mai_song_list = AsyncMock(side_effect=[RuntimeError(), mai])
+    lxns.chu_song_list = AsyncMock(side_effect=[RuntimeError(), chu])
+    mgr = MusicDataManager(MaimaiAPI(), tmp_path)
+    mgr.configure_alias(lxns=lxns)
+    assert asyncio.run(mgr.refresh_lxns_ds_map()) == {(5, 3): 12.5, (10005, 3): 14.2}
+    cm = ChuDataManager(lxns, tmp_path)
+    asyncio.run(cm.load_songs())
+    assert cm.get_ds_map()[5, 3] == 12.5
+    for method in (lxns.mai_song_list, lxns.chu_song_list):
+        assert method.await_args_list == [call(all=True), call()]
+
+
+@pytest.mark.parametrize("oauth", [True, False])
+def test_ap50_routing_and_markdown(monkeypatch, oauth):
+    from unittest.mock import AsyncMock
+    from astrbot_plugin_hachikei_chunimai.commands import mai_score
+
+    api = LxnsAPI()
+    player = {"friend_code": 123, "name": "玩家", "rating": 16000}
+    api.oauth_get_player = api.mai_player_by_fc = AsyncMock(return_value=player)
+    api.mai_song_list = AsyncMock(return_value={"songs": []})
+    bests = {"standard_total": 210, "dx_total": 200, "standard": None, "dx": []}
+    api.oauth_get_ap_bests = AsyncMock(return_value=bests)
+    api.mai_ap_bests = AsyncMock(return_value=bests)
+    render = AsyncMock(return_value=None)
+    monkeypatch.setattr(mai_score, "render_image_async", render)
+    ev = _Ev("ap50" if oauth else "ap50 123")
+    result = asyncio.run(_collect(mai_score.lxns_mai_b50_handler(ev, api, lxns_token="mine", ap_only=True)))
+    assert "AP Best 50" in result[0] and "Rating: 410" in result[0]
+    assert render.await_args.kwargs["meta"].ap_only and render.await_args.args[2] == 410
+    api.mai_song_list.assert_awaited_once_with(all=True)
+    if oauth:
+        api.oauth_get_ap_bests.assert_awaited_once_with("mine")
+        api.mai_ap_bests.assert_not_awaited()
+    else:
+        api.mai_ap_bests.assert_awaited_once_with(123)
+        api.oauth_get_ap_bests.assert_not_awaited()
+
+
+@pytest.mark.parametrize("dist", [None, [], [0]*5, [1], [50, 20, 15, 10, 5]])
+def test_ginfo_fc_distribution(dist):
+    from astrbot_plugin_hachikei_chunimai.commands.mai_score import mai_ginfo_handler
+    from astrbot_plugin_hachikei_chunimai.core.models import Stats
+
+    song = SimpleNamespace(title="test", level=["1"]*4, stats=[Stats(fc_dist=dist)]*4)
+    mgr = SimpleNamespace(resolve_music=lambda query: (song, []))
+    text, = asyncio.run(_collect(mai_ginfo_handler(_Ev("ginfo test"), None, mgr)))
+    assert "全球统计" in text
+    if dist and len(dist) == 5 and sum(dist):
+        assert "FC 20.00% / FC+ 15.00% / AP 10.00% / AP+ 5.00%" in text
+    else:
+        assert "达成占比" not in text
+
+
+def test_2026_plate_names():
+    from astrbot_plugin_hachikei_chunimai.commands.mai_table import _PLATE_RE
+
+    assert "maimai でらっくすPRiSM PLUS" in _VERSION_MAP["镜"]
+    for char in "丸环圆魔":
+        assert _PLATE_RE.fullmatch(char + "极进度")
+        versions = _VERSION_MAP[char]
+        assert "舞萌DX 2026" in versions
+        for suffix in (["MAGiCAL"] if char == "魔" else ["CiRCLE", "CiRCLE PLUS"]):
+            for space in ("", " "):
+                assert "maimai でらっくす" + space + suffix in versions
+    assert "舞萌DX 2027" in _VERSION_MAP["魔"]

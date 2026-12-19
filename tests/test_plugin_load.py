@@ -241,3 +241,30 @@ def test_expected_commands_registered():
         "aliasvote", "aliasstatus", "aliastoggle", "syncdata",
     }
     assert not (expected - names), f"缺少命令注册: {sorted(expected - names)}"
+
+
+def test_route_appearance_only_for_self(plugin, monkeypatch):
+    import asyncio
+    from unittest.mock import Mock
+    import astrbot_plugin_hachikei_chunimai.main as main_mod
+
+    async def capture(*args, **kwargs):
+        yield kwargs["user_prefs"]
+
+    async def run():
+        event = Mock()
+        event.get_platform_name.return_value = "test"
+        event.get_sender_id.return_value = "42"
+        event.get_messages.return_value = []
+        await plugin.rt.user_store.set_pref("test:42", "b50_theme", "circle")
+        await plugin.rt.user_store.set_pref("test:42", "mai_icon_id", "123")
+        monkeypatch.setattr(plugin, "_ready_error", lambda game: None)
+        monkeypatch.setattr(main_mod, "lxns_mai_b50_handler", capture)
+        await plugin.rt.user_store.set_qq("test:42", "123456")
+        for msg in ("ap50", "ap50 123456", "ap50 @someone"):
+            event.get_message_str.return_value = msg
+            prefs, = [p async for p in plugin._route_b50(event, "maimai", ap_only=True)]
+            assert prefs["b50_theme"] == "circle"
+            assert ("mai_icon_id" in prefs) == (msg == "ap50")
+
+    asyncio.run(run())

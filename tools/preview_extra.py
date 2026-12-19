@@ -1,0 +1,124 @@
+"""离线生成 扩展图表 示例，复用 B50 的模拟曲绘。"""
+
+from dataclasses import replace
+from tempfile import TemporaryDirectory
+from preview_b50 import _mock_cover
+from astrbot_plugin_hachikei_chunimai.render.completion import CompletionItem, render_completion_table
+from astrbot_plugin_hachikei_chunimai.render.trend import TrendPoint, render_rating_trend
+
+
+from astrbot_plugin_hachikei_chunimai.render.canvas import ASSETS_DIR
+from astrbot_plugin_hachikei_chunimai.render.sprites import load_game_sprite
+from astrbot_plugin_hachikei_chunimai.render.plate_preview import render_plate_card, render_plate_gallery
+
+
+from astrbot_plugin_hachikei_chunimai.data.ds_history import DSHistoryManager
+from astrbot_plugin_hachikei_chunimai.commands.prober_ext import history_card_data
+from astrbot_plugin_hachikei_chunimai.render.ds_history import render_ds_history_card
+
+
+from astrbot_plugin_hachikei_chunimai.data.unified import UnifiedScore
+from astrbot_plugin_hachikei_chunimai.render.song_card import SongCardData, SongCardDifficulty, render_song_card
+
+
+def main():
+    # 离线曲库元数据仅用于预览。定数由随包历史快照展开。
+    samples = [
+        ("maimai", "8", "mai", "Kai/クラシック「G線上のアリア」", "maimai", "150"),
+        ("chunithm", "2184", "chu", "fallen shepherd ft. RabbiTon Strings", "VARIETY", "440"),
+    ]
+    with TemporaryDirectory() as root:
+        history = DSHistoryManager(root)
+        for game, sid, tag, artist, category, bpm in samples:
+            card = history_card_data(history.get_history(game, sid))
+            card = replace(card, artist=artist, category=category, bpm=bpm)
+            jacket = _mock_cover((241, 113, 159) if tag == "mai" else (92, 56, 231), (22, 119, 193))
+            chu = tag == "chu"
+            song = SongCardData(game, sid, card.title, artist, category, bpm,
+                                "X-VERSE-X" if chu else "CiRCLE", "" if chu else "DX",
+                                ["Prism Orbit", "星轨"])
+            for i, ds in enumerate([4.0, 8.5, 12.8, 13.9, 14.7]):
+                notes = dict(tap=550, hold=150, slide=190, total=1000)
+                notes.update(dict(air=80, flick=30) if chu else {"touch": 80, "break": 30})
+                score = UnifiedScore(int(sid), card.title, i, score=1009200, rating=ds+2.0 if chu else 310,
+                                     full_combo="alljustice", full_chain="fullchain", clear="clear",
+                                     achievements=100.5234, rate="sssp", fc="app", fs="fsdp",
+                                     dx_score=2925, max_dx_score=3000)
+                song.difficulties.append(SongCardDifficulty(
+                    i, str(int(ds)) + ("+" if ds % 1 >= .6 else ""), ds, None if chu else ds+.12,
+                    ds+.2 if i == 3 else ds, "星野 / Hachikei", notes, score if i in (2, 3) else None))
+            render_song_card(song, jacket).save(f"/tmp/song_card_{tag}_preview.png")
+            render_ds_history_card(card, jacket).save(f"/tmp/ds_history_{tag}_preview.png")
+
+    groups = []
+    covers = {}
+    for j in range(5):
+        items = []
+        for k in range(12 - j):
+            i = j * 12 + k
+            covers[i] = _mock_cover((60 + i * 19 % 170, 70 + i * 37 % 160, 190), (15, 35 + i * 17 % 160, 110))
+            items.append(
+                CompletionItem(
+                    i,
+                    "Prism Orbit",
+                    2 + i % 3,
+                    14.9 - j / 10,
+                    "dx" if i % 2 else "sd",
+                    i % 5 < 3,
+                    i % 5 != 4,
+                    ["sssp", "sss", "sss", "ssp", ""][i % 5],
+                    ["app", "fc", "ap", "", ""][i % 5],
+                )
+            )
+        groups.append((f"{14.9 - j / 10:.1f}", items))
+    for name, title, mode in [
+        ("completion", "晓将完成表", "completion"),
+        ("dstable", "14+ 定数表", "ds_table"),
+    ]:
+        visible = groups if mode == "completion" else groups[:4]
+        rows = [item for _, group in visible for item in group]
+        pills = [
+            ("SSS+", sum(t.rate == "sssp" for t in rows)),
+            ("SSS", sum(t.rate in ("sss", "sssp") for t in rows)),
+            ("FC", sum(bool(t.fc) for t in rows)),
+            ("AP", sum(t.fc.startswith("ap") for t in rows)),
+        ]
+        render_completion_table(
+            title,
+            "Hachikei  ·  maimai DX 2027  /  CiRCLE",
+            visible,
+            covers,
+            mode=mode,
+            total_count=len(rows),
+            completed_count=sum(t.completed for t in rows),
+            extra_pills=pills if mode == "completion" else [("谱面", len(rows))],
+        ).save(f"/tmp/{name}_preview.png")
+    plate = load_game_sprite(ASSETS_DIR, "mai/plate_default.png")
+    desc = "ORANGE PLUS 全曲达成 SSS"
+    render_plate_card("晓将", 6117, plate, desc, "実績").save("/tmp/plate_card_preview.png")
+    entries = [(6116+i, "晓"+goal, f"ORANGE PLUS 全曲达成 {rank}", plate)
+               for i, (goal, rank) in enumerate(zip(("极", "将", "神", "舞舞"), ("FC", "SSS", "AP", "FDX")))]
+    render_plate_gallery("舞萌牌子列表   1/1", entries).save("/tmp/plate_gallery_preview.png")
+    for chu in (False, True):
+        sample = [(ds, [replace(t, fc="alljustice" if t.completed else "") for t in row])
+                  for ds, row in groups] if chu else groups
+        rows = [t for _, row in sample for t in row]
+        render_completion_table(
+            "VERSE全SSS进度表" if chu else "晓将完成表", "Hachikei", sample, covers,
+            game="chunithm" if chu else "maimai", total_count=len(rows),
+            completed_count=sum(t.completed for t in rows),
+            plate_image=None if chu else plate,
+            trophy_banner=("[VERSE] ALL SSS 进度", "gold") if chu else None,
+            extra_pills=[("SSS", sum(t.completed for t in rows))],
+        ).save("/tmp/chu_completion_preview.png" if chu else "/tmp/completion_plate_preview.png")
+    points = [
+        TrendPoint(f"06/{i + 1:02}", 15000 + v)
+        for i, v in enumerate([0, 7, 7, 30, 44, 38, 49, 64, 62, 85, 100, 110, 119, 132, 147, 141, 140, 142])
+    ]
+    render_rating_trend("Hachikei", "maimai", points, subtitle="底分趋势  ·  06/01 — 06/18").save(
+        "/tmp/trend_preview.png"
+    )
+
+
+if __name__ == "__main__":
+    main()

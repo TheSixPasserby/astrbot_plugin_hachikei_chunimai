@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import secrets
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,12 +15,20 @@ from .logging import get_logger
 logger = get_logger(__name__)
 
 
+def atomic_write_text(path: Path, content: str) -> None:
+    """以唯一临时文件 + 原子替换的方式落盘 UTF-8 文本。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(content, "utf-8")
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def atomic_write_json(path: Path, data: Any) -> None:
     """以临时文件写入 + 原子替换的方式落盘 JSON。"""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
-    tmp.replace(path)
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def read_json(path: Path, default: Any = None) -> Any:
@@ -36,8 +47,9 @@ async def async_read_json(path: Path, default: Any = None) -> Any:
 
 
 async def async_write_json(path: Path, data: Any) -> None:
-    """异步线程安全原子写入 JSON。"""
-    await asyncio.to_thread(atomic_write_json, path, data)
+    """异步线程安全原子写入 JSON（主线程先序列化为不可变文本，避免并发遍历崩溃）。"""
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    await asyncio.to_thread(atomic_write_text, path, payload)
 
 
 class UserStore:
@@ -67,6 +79,25 @@ class UserStore:
         rec = self._data.get(user_key)
         if rec is not None and not rec:
             self._data.pop(user_key, None)
+
+    def get_prefs(self, user_key: str) -> dict[str, str]:
+        return dict(self._data.get(user_key, {}).get("prefs", {}))
+
+    def get_pref(self, user_key: str, key: str, default: str = "") -> str:
+        return self.get_prefs(user_key).get(key, default)
+
+    async def set_pref(self, user_key: str, key: str, value: str) -> None:
+        async with self._lock:
+            rec = self._data.setdefault(user_key, {})
+            prefs = rec.setdefault("prefs", {})
+            if value:
+                prefs[key] = value
+            else:
+                prefs.pop(key, None)
+                if not prefs:
+                    rec.pop("prefs")
+                    self._cleanup_if_empty(user_key)
+            await self.save()
 
     # --- 个人游戏模式 ---
 
@@ -308,3 +339,82 @@ class GroupConfigStore:
             data = self._load_dict("prober")
             data[key] = prober
             await self._save_dict("prober", data)
+
+
+class ArcadeStore:
+    """群内机厅名称、别名与最后一次报数。"""
+
+    def __init__(self, data_dir: Path):
+        self._path = data_dir / "arcades.json"
+        self._lock = asyncio.Lock()
+        data = read_json(self._path)
+        self._data = data if isinstance(data, dict) else {}
+
+    def list_arcades(self, gid: str) -> list[dict]:
+        return [dict(row, name=name, aliases=row["aliases"].copy())
+                for name, row in sorted(self._data.get(gid, {}).items())]
+
+    def resolve(self, gid: str, query: str) -> tuple[str, dict] | None:
+        key = query.strip().casefold()
+        for name, row in self._data.get(gid, {}).items():
+            if any(key == s.casefold() for s in [name, *row["aliases"]]):
+                return name, row
+        return None
+
+    async def add_arcade(self, gid: str, name: str, aliases: list[str] | None = None) -> tuple[bool, str]:
+        name = name.strip()
+        names = [name, *(a.strip() for a in aliases or [])]
+        async with self._lock:
+            if not all(names) or len(set(map(str.casefold, names))) != len(names) or any(
+                self.resolve(gid, n) for n in names
+            ):
+                return False, "名称或别名为空、重复或已被占用。"
+            self._data.setdefault(gid, {})[name] = dict(aliases=names[1:], count=0, updated_at=0.0, updated_by="")
+            await async_write_json(self._path, self._data)
+            return True, f"已添加机厅 {name}"
+
+    async def remove_arcade(self, gid: str, name_or_alias: str) -> tuple[bool, str]:
+        async with self._lock:
+            if not (found := self.resolve(gid, name_or_alias)):
+                return False, "未找到机厅。"
+            del self._data[gid][found[0]]
+            await async_write_json(self._path, self._data)
+            return True, f"已删除机厅 {found[0]}"
+
+    async def add_alias(self, gid: str, arcade_name: str, alias: str) -> tuple[bool, str]:
+        alias = alias.strip()
+        async with self._lock:
+            if not (found := self.resolve(gid, arcade_name)):
+                return False, "未找到机厅。"
+            if not alias or self.resolve(gid, alias):
+                return False, "别名为空或已被占用。"
+            found[1]["aliases"].append(alias)
+            await async_write_json(self._path, self._data)
+            return True, f"已为 {found[0]} 添加别名 {alias}"
+
+    async def remove_alias(self, gid: str, alias: str, arcade_name: str | None = None) -> tuple[bool, str]:
+        async with self._lock:
+            found = self.resolve(gid, arcade_name or alias)
+            if found:
+                for a in found[1]["aliases"]:
+                    if a.casefold() == alias.strip().casefold():
+                        found[1]["aliases"].remove(a)
+                        await async_write_json(self._path, self._data)
+                        return True, f"已删除 {found[0]} 的别名 {a}"
+            return False, "未找到该别名。"
+
+    async def _update(self, gid, query, value, updated_by, relative):
+        async with self._lock:
+            if not (found := self.resolve(gid, query)):
+                return None
+            name, row = found
+            count = max(0, min(99, value + (row["count"] if relative else 0)))
+            row.update(count=count, updated_at=time.time(), updated_by=updated_by)
+            await async_write_json(self._path, self._data)
+            return name, count
+
+    async def set_count(self, gid: str, name_or_alias: str, count: int, updated_by: str = "") -> tuple[str, int] | None:
+        return await self._update(gid, name_or_alias, count, updated_by, False)
+
+    async def delta_count(self, gid: str, name_or_alias: str, delta: int, updated_by: str = "") -> tuple[str, int] | None:
+        return await self._update(gid, name_or_alias, delta, updated_by, True)

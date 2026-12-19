@@ -9,10 +9,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..clients.lxns import full_song_list
 from ..core.logging import get_logger
 from ..core.models import Alias, GuessData, Music, RaMusic, Stats
 from ..core.storage import async_read_json, async_write_json
-from ..core.utils import DIFF_INDEX_TO_LABEL, DIFF_LABEL_TO_INDEX, df_id_to_lxns, secure_choice
+from ..core.utils import DIFF_INDEX_TO_LABEL, DIFF_LABEL_TO_INDEX, lxns_id_to_df, secure_choice
 
 if TYPE_CHECKING:
     from ..clients.divingfish import MaimaiAPI
@@ -43,6 +44,18 @@ def achievements_label(achievements: float) -> str:
 
 # --- 索引列表 ---
 
+def maimai_constants(data: dict) -> dict[tuple[int, int], float]:
+    """使用水鱼 ID 区分同曲的标准谱与 DX 谱。"""
+    result = {}
+    for song in data.get("songs") or []:
+        for kind in ("standard", "dx"):
+            sid = lxns_id_to_df(int(song["id"]), kind)
+            for diff in (song.get("difficulties") or {}).get(kind) or []:
+                if diff.get("level_value") is not None and diff.get("difficulty") is not None:
+                    result[sid, int(diff["difficulty"])] = float(diff["level_value"])
+    return result
+
+
 class MusicList(list):
     """歌曲列表，维护按 ID/标题的 O(1) 索引。"""
 
@@ -50,6 +63,7 @@ class MusicList(list):
         super().__init__(items)
         self._id_index: dict[str, Music] = {}
         self._title_index: dict[str, Music] = {}
+        self._indexed_len: int = 0
         self._rebuild_index()
 
     def _rebuild_index(self) -> None:
@@ -57,6 +71,7 @@ class MusicList(list):
         self._title_index.clear()
         for m in self:
             self._index_item(m)
+        self._indexed_len = len(self)
 
     def _index_item(self, m: Music) -> None:
         self._id_index.setdefault(str(m.id), m)
@@ -65,6 +80,7 @@ class MusicList(list):
     def append(self, item: Music) -> None:
         super().append(item)
         self._index_item(item)
+        self._indexed_len = len(self)
 
     def extend(self, items) -> None:
         super().extend(items)
@@ -74,17 +90,18 @@ class MusicList(list):
         super().clear()
         self._id_index.clear()
         self._title_index.clear()
+        self._indexed_len = 0
 
     def by_id(self, music_id: int | str) -> Music | None:
         key = str(music_id).strip()
         if not key:
             return None
-        if len(self._id_index) != len(self):
+        if self._indexed_len != len(self):
             self._rebuild_index()
         return self._id_index.get(key)
 
     def by_title(self, title: str) -> Music | None:
-        if len(self._title_index) != len(self):
+        if self._indexed_len != len(self):
             self._rebuild_index()
         return self._title_index.get(title)
 
@@ -285,6 +302,7 @@ class MusicDataManager:
         self.guess_data: list[Music] = []
         self.guess_manager = GuessManager()
         self._lxns_ds_cache: dict[tuple[int, int], float] = {}
+        self._alias_lock = asyncio.Lock()
 
     @property
     def cover_dir(self) -> Path:
@@ -327,7 +345,7 @@ class MusicDataManager:
             self.chart_stats = await self._read_json("music_chart.json") or {}
 
         charts = self.chart_stats.get("charts", {})
-        self.music_list = MusicList()
+        songs = MusicList()
         for m in music_data:
             stats_raw = charts.get(m["id"])
             stats = None
@@ -337,9 +355,10 @@ class MusicDataManager:
                     if isinstance(stats_raw, list) and {} in stats_raw
                     else stats_raw
                 )
-            self.music_list.append(Music(stats=stats, **m))
+            songs.append(Music(stats=stats, **m))
 
-        self.level_data = music_by_level_list(self.music_list)
+        self.level_data = music_by_level_list(songs)
+        self.music_list = songs
         # 重建 Lxns ID 映射的本地定数表兜底
         self._lxns_ds_cache = self._build_local_lxns_ds_map()
         logger.info(f"加载了 {len(self.music_list)} 首歌曲")
@@ -410,24 +429,25 @@ class MusicDataManager:
         logger.info(f"加载了 {len(self.alias_list)} 条别名")
 
     async def add_local_alias(self, music: Music, alias_name: str) -> bool:
-        """添加本地别名并持久化。返回 True 表示新增成功，False 表示已存在。"""
+        """添加本地别名并持久化（持锁保护读-改-写）。返回 True 表示新增成功，False 表示已存在。"""
         alias_norm = alias_name.strip().lower()
-        local_alias = await self._read_json("local_alias.json") or {}
-        song_id_str = str(music.id)
-        entries = local_alias.setdefault(song_id_str, [])
-        if alias_norm in (a.lower() for a in entries):
-            return False
+        async with self._alias_lock:
+            local_alias = await self._read_json("local_alias.json") or {}
+            song_id_str = str(music.id)
+            entries = local_alias.setdefault(song_id_str, [])
+            if alias_norm in (a.lower() for a in entries):
+                return False
 
-        entries.append(alias_norm)
-        await self._write_json("local_alias.json", local_alias)
+            entries.append(alias_norm)
+            await self._write_json("local_alias.json", local_alias)
 
-        existing = self.alias_list.by_id(music.id)
-        if existing:
-            if alias_norm not in (a.lower() for a in existing[0].Alias):
-                existing[0].Alias.append(alias_norm)
-        else:
-            self.alias_list.append(Alias(SongID=int(music.id), Name=music.title, Alias=[alias_norm]))
-        return True
+            existing = self.alias_list.by_id(music.id)
+            if existing:
+                if alias_norm not in (a.lower() for a in existing[0].Alias):
+                    existing[0].Alias.append(alias_norm)
+            else:
+                self.alias_list.append(Alias(SongID=int(music.id), Name=music.title, Alias=[alias_norm]))
+            return True
 
     async def load_plate_data(self) -> None:
         """加载牌子数据。"""
@@ -439,9 +459,9 @@ class MusicDataManager:
     def _build_local_lxns_ds_map(self) -> dict[tuple[int, int], float]:
         ds_map: dict[tuple[int, int], float] = {}
         for m in self.music_list:
-            lxns_id = df_id_to_lxns(int(m.id))
+            song_id = int(m.id)
             for i, d in enumerate(m.ds):
-                ds_map.setdefault((lxns_id, i), d)
+                ds_map.setdefault((song_id, i), d)
         return ds_map
 
     async def refresh_lxns_ds_map(self) -> dict[tuple[int, int], float]:
@@ -449,15 +469,8 @@ class MusicDataManager:
         ds_map = self._build_local_lxns_ds_map()
         if self._lxns:
             try:
-                song_data = await self._lxns.mai_song_list()
-                remote: dict[tuple[int, int], float] = {}
-                for s in song_data.get("songs", []):
-                    sid = int(s["id"])
-                    diffs = s.get("difficulties", {})
-                    for diff in diffs.get("standard", []):
-                        remote[(sid, diff["difficulty"])] = diff["level_value"]
-                    for diff in diffs.get("dx", []):
-                        remote[(sid, diff["difficulty"])] = diff["level_value"]
+                song_data = await full_song_list(self._lxns.mai_song_list)
+                remote = maimai_constants(song_data)
                 remote.update({k: v for k, v in ds_map.items() if k not in remote})
                 self._lxns_ds_cache = remote
                 logger.info(f"落雪 maimai 定数缓存已更新: {len(self._lxns_ds_cache)} 条")
@@ -474,11 +487,13 @@ class MusicDataManager:
         return self._lxns_ds_cache
 
     async def load_all(self) -> None:
-        """加载所有数据。"""
+        """加载所有数据（基础曲库就绪后并发拉取别名、牌子与落雪定数）。"""
         await self.load_music_data()
-        await self.load_alias_data()
-        await self.load_plate_data()
-        await self.refresh_lxns_ds_map()
+        await asyncio.gather(
+            self.load_alias_data(),
+            self.load_plate_data(),
+            self.refresh_lxns_ds_map(),
+        )
         self._init_guess_data()
 
     def _init_guess_data(self) -> None:
@@ -594,7 +609,7 @@ class MusicDataManager:
         if factor <= 0.0:
             return 0
         capped_ach = min(achievements, 100.5)
-        ra = math.floor(ds * (capped_ach / 100.0) * factor)
+        ra = math.floor(ds * (capped_ach / 100.0) * factor + 1e-9)
         if is_ap:
             ra += 1
         return max(ra, 0)

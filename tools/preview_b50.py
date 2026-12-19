@@ -1,9 +1,9 @@
 """本地预览 B50 图片渲染（全 50 首仿真数据 + 多难度/星数/徽章覆盖），无需启动 AstrBot。
 
 用法：
-    python tools/preview_b50.py [输出路径]
+    python tools/preview_b50.py [输出路径] [prism|circle|magical]
 
-默认输出到 ./b50_preview.png。
+默认输出到 /tmp/b50_preview.png。
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def _mock_cover(c1: tuple[int, int, int], c2: tuple[int, int, int]) -> Image.Ima
 
 
 def main() -> int:
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("b50_preview.png")
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/b50_preview.png")
 
     sample_titles = [
         "系ぎて", "SUPER AMBULANCE", "マツヨイナイトバグ", "Love's Theme of BADASS ～バッド・アス 愛のテーマ～",
@@ -69,7 +69,7 @@ def main() -> int:
     sd: list[UnifiedScore] = []
     for i, t in enumerate(sample_titles):
         lv_idx, lv_lbl = diffs[i % len(diffs)]
-        ra = 326 - i // 2
+        ra = 332 - i // 2
         ds = round(14.6 - (i % 7) * 0.1, 1)
         ach = 100.8421 - (i % 6) * 0.3125
         sd.append(UnifiedScore(
@@ -122,8 +122,10 @@ def main() -> int:
     total_rating = int(sum(s.rating for s in sd) + sum(s.rating for s in dx))
     meta = B50PlayerMeta(
         prober="lxns",
-        course_rank=12,
-        trophy_text="PRISM SKY 玩家",
+        theme=sys.argv[2] if len(sys.argv) > 2 else "circle",
+        course_rank=13 if sys.argv[2:3] == ["magical"] else 22,
+        class_rank=17,
+        trophy_text="CiRCLE PLUS 玩家",
     )
     img = render_b50(
         "HachiKei 示例",

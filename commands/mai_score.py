@@ -6,6 +6,7 @@ import asyncio
 import re
 from typing import TYPE_CHECKING, Any
 
+from ..clients.lxns import full_song_list
 from ..clients.cover import CoverCache
 from ..core.errors import MaimaiError, MusicNotPlayError, describe_error
 from ..core.event import extract_at_qq, image_result, markdown_result, plain_result
@@ -14,15 +15,18 @@ from ..core.utils import (
     DIFF_INDEX_TO_LABEL,
     MAIMAI_DIFF_LABELS,
     df_id_to_lxns,
+    lxns_id_to_df,
     fmt_fc,
     fmt_rate,
     parse_diff_index,
 )
-from ..data.mai_data import MusicDataManager
+from ..data.mai_data import MusicDataManager, maimai_constants
 from ..data.unified import from_divingfish_chart, from_lxns_maimai
 from ..render.b50 import B50PlayerMeta, render_b50
 from ..render.image_utils import image_to_base64, pie_chart
-from .score_common import prefetch_covers, render_image_async, resolve_lxns_player
+from .score_common import fetch_avatar, fetch_player_asset, prefetch_covers, render_image_async, resolve_lxns_player
+
+from .song_card import song_picture
 
 if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
@@ -60,15 +64,6 @@ def _fill_max_dx_scores(scores: list, music_data: MusicDataManager | None) -> No
                 s.max_dx_score = total * 3
 
 
-async def _fetch_avatar(cache: CoverCache | None, url: str, key: str):
-    if cache is None or not url:
-        return None
-    try:
-        return await cache.get_image_url(url, cache_key=key, timeout=3.0)
-    except Exception:
-        return None
-
-
 async def mai_b50_handler(
     event: AstrMessageEvent,
     api: MaimaiAPI,
@@ -76,16 +71,21 @@ async def mai_b50_handler(
     qq: int | None = None,
     token: str | None = None,
     cover_cache: CoverCache | None = None,
+    user_prefs: dict[str, str] | None = None,
     **_: Any,
 ):
     """水鱼 Best 50 图片与 Markdown 回退查询。"""
+    prefs = user_prefs or {}
     try:
         args = event.get_message_str().strip().split(maxsplit=1)
         username = args[1].strip() if len(args) > 1 else None
-        if qq is None:
+        if qq is None and not username:
             qq = extract_at_qq(event)
 
-        user_info = await api.query_user_b50(qqid=qq, username=username, token=token)
+        if username:
+            user_info = await api.query_user_b50(username=username)
+        else:
+            user_info = await api.query_user_b50(qqid=qq, token=token)
         if not user_info.charts:
             yield plain_result(event, "未找到游玩记录。")
             return
@@ -101,11 +101,14 @@ async def mai_b50_handler(
         owns_cache = cover_cache is None
         cache = cover_cache or CoverCache(data_mgr.cover_dir, http_proxy=api.http_proxy)
         try:
-            avatar_url = f"https://q1.qlogo.cn/g?b=qq&nk={qq}&s=100" if qq else ""
-            avatar_key = f"qq_{qq}" if qq else ""
-            covers, avatar = await asyncio.gather(
+            avatar_url = f"https://q1.qlogo.cn/g?b=qq&nk={qq}&s=100" if (qq and not username) else ""
+            avatar_key = f"qq_{qq}" if (qq and not username) else ""
+            covers, avatar, nameplate, frame = await asyncio.gather(
                 prefetch_covers(cache, sd_scores + dx_scores),
-                _fetch_avatar(cache, avatar_url, avatar_key),
+                fetch_player_asset(cache, "maimai", "icon", prefs["mai_icon_id"])
+                if prefs.get("mai_icon_id") else fetch_avatar(cache, avatar_url, avatar_key),
+                fetch_player_asset(cache, "maimai", "plate", prefs.get("mai_plate_id")),
+                fetch_player_asset(cache, "maimai", "frame", prefs.get("mai_frame_id")),
             )
         finally:
             if owns_cache:
@@ -115,7 +118,8 @@ async def mai_b50_handler(
             prober="divingfish",
             course_rank=int(user_info.additional_rating or 0),
             plate_text=str(user_info.plate or ""),
-            avatar=avatar,
+            avatar=avatar, nameplate=nameplate, frame=frame,
+            theme=prefs.get("b50_theme", "circle"),
         )
 
         b64 = await render_image_async(
@@ -176,6 +180,8 @@ async def mai_minfo_handler(
     data_mgr: MusicDataManager,
     qq: int | None = None,
     token: str | None = None,
+    cover_cache=None,
+    ds_history=None,
     **_: Any,
 ):
     """水鱼单曲成绩查询（优先使用 Import-Token 调现代 POST /player/record）。"""
@@ -207,6 +213,9 @@ async def mai_minfo_handler(
             yield plain_result(event, f"未查询到 {music.title} 的游玩记录。")
             return
 
+        if (pic := await song_picture(event, data_mgr, music, "maimai", cover_cache, ds_history, records)):
+            yield pic
+            return
         lines = [f"🎵 {music.title} (ID:{music.id})"]
         for r in records:
             label = DIFF_INDEX_TO_LABEL.get(r.level_index, "?")
@@ -270,6 +279,13 @@ async def mai_ginfo_handler(
         ]
 
         b64: str | None = None
+        counts = getattr(stats, "fc_dist", None)
+        if counts and len(counts) == 5 and (total := sum(counts)) > 0:
+            lines.append("达成占比（互斥）：" + " / ".join(
+                f"{label} {value / total:.2%}"
+                for label, value in zip(("FC", "FC+", "AP", "AP+"), counts[1:])
+            ))
+
         if stats.dist:
             dist_data = {
                 _DIST_LABELS[i]: v
@@ -440,9 +456,12 @@ async def lxns_mai_b50_handler(
     music_data: MusicDataManager | None = None,
     lxns_token: str = "",
     cover_cache: CoverCache | None = None,
+    ap_only: bool = False,
+    user_prefs: dict[str, str] | None = None,
     **_: Any,
 ):
-    """落雪 maimai DX B50 查询。"""
+    """落雪 maimai DX B50 / AP50 查询。"""
+    prefs = user_prefs or {}
     try:
         args = event.get_message_str().strip().split(maxsplit=1)
         query = args[1].strip() if len(args) > 1 else None
@@ -453,14 +472,8 @@ async def lxns_mai_b50_handler(
             ds_map = await music_data.get_lxns_ds_map()
         else:
             try:
-                song_data = await lxns.mai_song_list()
-                for s in song_data.get("songs", []):
-                    sid = int(s["id"])
-                    diffs = s.get("difficulties", {})
-                    for diff in diffs.get("standard", []):
-                        ds_map[(sid, diff["difficulty"])] = diff["level_value"]
-                    for diff in diffs.get("dx", []):
-                        ds_map[(sid, diff["difficulty"])] = diff["level_value"]
+                song_data = await full_song_list(lxns.mai_song_list)
+                ds_map = maimai_constants(song_data)
             except Exception as e:
                 logger.warning(f"落雪歌曲数据加载失败: {e}")
 
@@ -471,32 +484,37 @@ async def lxns_mai_b50_handler(
             yield plain_result(event, "未找到玩家。请先执行 `绑定QQ <QQ号>` 绑定，或使用 `绑定落雪` 授权。")
             return
 
-        bests_data = (
-            await lxns.oauth_get_bests(lxns_token, "maimai")
-            if use_oauth
-            else await lxns.mai_bests(friend_code)
-        )
+        if ap_only:
+            bests_data = (await lxns.oauth_get_ap_bests(lxns_token) if use_oauth
+                          else await lxns.mai_ap_bests(friend_code))
+        else:
+            bests_data = (await lxns.oauth_get_bests(lxns_token, "maimai") if use_oauth
+                          else await lxns.mai_bests(friend_code))
 
         name = player.get("name", "未知")
-        rating = player.get("rating", 0)
-        standard_total = bests_data.get("standard_total", 0)
-        dx_total = bests_data.get("dx_total", 0)
-        standard = bests_data.get("standard", [])
-        dx = bests_data.get("dx", [])
+        standard = bests_data.get("standard") or []
+        dx = bests_data.get("dx") or []
+
+        def subtotal(key, scores):
+            value = bests_data.get(key)
+            return int(value) if value is not None else sum(int(s.get("dx_rating") or s.get("rating") or 0) for s in scores)
+
+        standard_total = subtotal("standard_total", standard)
+        dx_total = subtotal("dx_total", dx)
+        rating = standard_total + dx_total if ap_only else player.get("rating", 0)
+
+        def constant(s):
+            sid = lxns_id_to_df(int(s["id"]), s.get("type", "dx"))
+            return ds_map.get((sid, int(s.get("level_index", 3))))
 
         def _to_unified(s: dict):
             return from_lxns_maimai(
-                s, ds=ds_map.get((int(s.get("id", 0)), int(s.get("level_index", 3))))
+                s, ds=constant(s)
             )
 
         standard_scores = [_to_unified(s) for s in standard]
         dx_scores = [_to_unified(s) for s in dx]
         _fill_max_dx_scores(standard_scores + dx_scores, music_data)
-
-        icon_obj = player.get("icon") or {}
-        icon_id = icon_obj.get("id") if isinstance(icon_obj, dict) else None
-        avatar_url = f"https://assets2.lxns.net/maimai/icon/{icon_id}.png" if icon_id else ""
-        avatar_key = f"lxns_icon_{icon_id}" if icon_id else ""
 
         owns_cache = cover_cache is None and music_data is not None
         cache = cover_cache or (
@@ -505,9 +523,11 @@ async def lxns_mai_b50_handler(
             else None
         )
         try:
-            covers, avatar = await asyncio.gather(
+            covers, avatar, nameplate, frame = await asyncio.gather(
                 prefetch_covers(cache, standard_scores + dx_scores),
-                _fetch_avatar(cache, avatar_url, avatar_key),
+                fetch_player_asset(cache, "maimai", "icon", prefs.get("mai_icon_id") or player.get("icon")),
+                fetch_player_asset(cache, "maimai", "plate", prefs.get("mai_plate_id") or player.get("name_plate")),
+                fetch_player_asset(cache, "maimai", "frame", prefs.get("mai_frame_id") or player.get("frame")),
             )
         finally:
             if owns_cache and cache is not None:
@@ -516,13 +536,14 @@ async def lxns_mai_b50_handler(
         trophy = player.get("trophy") or {}
         plate_obj = player.get("name_plate") or {}
         meta = B50PlayerMeta(
-            prober="lxns",
+            prober="lxns", ap_only=ap_only,
             course_rank=int(player.get("course_rank") or 0),
             class_rank=int(player.get("class_rank") or 0),
             plate_text=str(plate_obj.get("name", "")) if isinstance(plate_obj, dict) else "",
             trophy_text=str(trophy.get("name", "")) if isinstance(trophy, dict) else "",
             trophy_color=str(trophy.get("color", "")) if isinstance(trophy, dict) else "",
-            avatar=avatar,
+            avatar=avatar, nameplate=nameplate, frame=frame,
+            theme=prefs.get("b50_theme", "circle"),
         )
 
         b64 = await render_image_async(
@@ -539,7 +560,7 @@ async def lxns_mai_b50_handler(
             return
 
         lines = [
-            f"# 🎵 {name} 的 Best 50\n",
+            f"# 🎵 {name} 的 {'AP ' if ap_only else ''}Best 50\n",
             f"**Rating: {rating}** (旧谱面: {standard_total} / 新谱面: {dx_total})\n",
         ]
 
@@ -556,12 +577,12 @@ async def lxns_mai_b50_handler(
             lines.append("| # | 曲名 | 定数 | 达成率 | DX分 | 评级 | Rating | FC |")
             lines.append("|---|------|------|--------|------|------|--------|-----|")
             for i, s in enumerate(items[:limit], 1):
-                lv = ds_map.get((int(s.get("id", 0)), int(s.get("level_index", 0))))
+                lv = constant(s)
                 ds_str = f"{lv:.1f}" if lv is not None else "?"
-                r = s.get("dx_rating", 0) or s.get("rating", 0)
+                r = float(s.get("dx_rating") or s.get("rating") or 0)
                 lines.append(
                     f"| {i} | {_fmt_song(s)} | {ds_str} | "
-                    f"{s.get('achievements', 0):.4f}% | {s.get('dx_score', 0)} | "
+                    f"{float(s.get('achievements') or 0):.4f}% | {s.get('dx_score', 0)} | "
                     f"{fmt_rate(s.get('rate'))} | {r:.1f} | {fmt_fc(s.get('fc'))} |"
                 )
             lines.append("")
@@ -589,6 +610,8 @@ async def lxns_mai_minfo_handler(
     qq: int | None = None,
     music_data: MusicDataManager | None = None,
     lxns_token: str = "",
+    cover_cache=None,
+    ds_history=None,
     **_: Any,
 ):
     """落雪 maimai DX 单曲成绩查询。"""
@@ -599,6 +622,7 @@ async def lxns_mai_minfo_handler(
             return
 
         query = args[1].strip()
+        target = None
         resolved_name: str | None = None
         resolved_lxns_id: int | None = None
         resolved_type: str | None = None
@@ -631,6 +655,7 @@ async def lxns_mai_minfo_handler(
                     if s.get("id") == search_id and (not resolved_type or s.get("type") == resolved_type)
                 ]
             if not scores and search_name:
+                target = None
                 q_lower = search_name.lower()
                 scores = [s for s in all_scores if q_lower in s.get("song_name", "").lower()]
         else:
@@ -658,6 +683,9 @@ async def lxns_mai_minfo_handler(
             yield plain_result(event, f"未找到歌曲「{query}」的成绩记录。")
             return
 
+        if target and (pic := await song_picture(event, music_data, target, "maimai", cover_cache, ds_history, scores)):
+            yield pic
+            return
         scores.sort(key=lambda s: int(s.get("level_index", 0)))
         first = scores[0]
         title = first.get("song_name") or resolved_name or query
@@ -671,7 +699,7 @@ async def lxns_mai_minfo_handler(
             fs_label = s.get("fs", "") or "-"
             rate = s.get("rate", "") or "-"
             lines.append(
-                f"  [{stype_label} {diff_label}] {s.get('achievements', 0):.4f}% | "
+                f"  [{stype_label} {diff_label}] {float(s.get('achievements') or 0):.4f}% | "
                 f"{rate} | DX:{s.get('dx_score', 0)} | FC:{fc_label} FS:{fs_label}"
             )
         yield plain_result(event, "\n".join(lines))

@@ -22,15 +22,25 @@
 ### 1.3 新增外部 HTTP 客户端 / API 方法
 - 继承 [core/http.py](../core/http.py) 的 `BaseHTTPClient`，通过 `self._get_session()` 与 `proxy=self.http_proxy` 发请求；若需要宽松处理空响应体（如 `200 ""` / `204`），请参考 [clients/qqbot_panel.py](../clients/qqbot_panel.py) 的 `_request_json()`。
 - **严禁**在实例字段中保存任何用户级凭据；所有用户态方法显式接收 `token` / `access_token`。
-- 在 [core/context.py](../core/context.py) `PluginRuntime` 中装配并在 `close()` 中 `await client.close()`。
+- 在包入口 [__init__.py](../__init__.py) 装配常驻客户端，在 `PluginRuntime.close()` 关闭。临时客户端参照 `DSHistoryManager.refresh_from_remote()`，在 `finally` 中关闭。
 
-### 1.4 调整 B50 渲染视觉与预览验收
-1. 徽章/元素修改 [render/badges.py](../render/badges.py)（保持 `3x` 超采样 + `LANCZOS` 下采样 + `@lru_cache`），排版修改 [render/b50.py](../render/b50.py)。
-2. 新增半透明视觉层请使用独立图层 + `alpha_composite()` 或 `_tint_white()` 实色混合，禁止在主 `RGBA` 画布直接用 `ImageDraw` 覆写低 Alpha 色块。
-3. 运行离线全 50 曲预览并实际打开图片审查（重点检查文字截断、豆腐框、配色对比度及边缘留白）：
+### 1.4 调整 B50 / B30 / 完成表 / 趋势图 / 帮助图渲染与预览验收
+1. 官方游戏素材位于 [render/assets/game/](../render/assets/game/)，由 [render/sprites.py](../render/sprites.py) 统一加载与缓存；缺失素材时由 [render/badges.py](../render/badges.py) 与渐变背景无缝回退。
+2. 新增半透明视觉层请使用独立图层 + `alpha_composite()` 或 `tint_white()`/`tint_dark()` 实色混合，禁止在主 `RGBA` 画布直接用 `ImageDraw` 覆写低 Alpha 色块。
+3. 运行全套离线预览并实际打开图片审查（重点检查文字截断、豆腐框、配色对比度及边缘留白）：
    ```bash
-   python tools/preview_b50.py /tmp/b50_preview.png
+   python tools/preview_b50.py /tmp/b50_preview.png circle
+   python tools/preview_b50.py /tmp/b50_magical.png magical
+   python tools/preview_b30.py /tmp/b30_preview.png
+   python tools/preview_extra.py
+   python tools/preview_help.py
    ```
+
+两张帮助图输出到 `/tmp/help_preview.png` 和 `/tmp/help_chu_preview.png`。修改 `HELP_SECTIONS` 后运行 `python -m pytest tests/test_wave7_audit.py -q`，检查各列实际字宽和行高。依赖已缓存时可离线运行全套测试。
+
+```bash
+UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pytest python -m pytest tests -q
+```
 
 ### 1.5 版本号发布 Checklist
 - 同步更新 [metadata.yaml](../metadata.yaml) 的 `version` 与 [main.py](../main.py) `@register(..., "<version>", ...)`（由 `tests/test_plugin_load.py` 自动检验一致性）。
@@ -38,13 +48,15 @@
 
 ---
 
-## 2. 完整测试套件索引（30 个测试文件）
+## 2. 完整测试套件索引（41 个测试文件，463 项测试）
 
 共享夹具：[tests/conftest.py](../tests/conftest.py) — 自动将仓库根路径注册为包 `astrbot_plugin_hachikei_chunimai`，确保无论工作目录名称如何都能隔离稳定运行。
 
 | 分类 | 测试文件 | 核心验证内容 |
 |---|---|---|
-| **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、49+ 命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
+| **双主题与新命令** | `test_wave7_audit.py` | 102 个命令的异步生成器与中文说明、图鉴分页、双主题文字边界、JP 色标、NLP 误触与客户端回收 |
+| | `test_ds_history.py`, `test_plates.py`, `test_song_card_and_ext.py` | 快照刷新及回退、日服表、牌子与称号、单曲卡、头像、拟合定数及中二 B50 |
+| **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、102 个命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
 | | `test_credential_isolation.py` | 锁定 `LxnsAPI` / `MaimaiAPI` 无用户态可变共享凭据 |
 | | `test_qr_sync_migration.py` | 锁定 `maimai-py==1.6.0` OAuth 签名、禁用 `developer_token`、新异常映射（未安装 `maimai-py` 时自动 skip） |
 | | `test_refactor_regressions.py` | 锁定 `v0.5.0` 修复的 10 个核心 Bug 与英文命令入口 |
@@ -57,14 +69,18 @@
 | | `test_group_config_store.py` | 并发写锁保护下的群游戏模式、查分器与开关持久化 |
 | | `test_admin.py` | 管理员切换游戏、查分器别名映射与 `get_prober()` |
 | | `test_sync.py`, `test_sgid_functions.py` | `SGWCMAID` 提取、归一化、180s 时效与未装依赖友好报错 |
-| **数据与业务计算** | `test_unified.py` | DivingFish / Lxns / CHUNITHM → `UnifiedScore` 与 ID 映射转换 |
+| **数据与业务计算** | `test_unified.py` | DivingFish / Lxns / CHUNITHM → `UnifiedScore`、ID 映射、B40 与理想升档公式 |
+| | `test_filters.py` | 舞萌 & 中二通用「随心配」筛选解析（分类、2026 版本、寸/锁/星标/纯/仅/理想/拟合/防误触） |
+| | `test_prober_ext.py` | B40 / R50 / 歌50 / 随心配 / 分数列表 / 完成表与定数表 / 底分趋势 / 段位表与随机段位 / 封面 / 正则与版本搜歌 / 个人数据源 |
+| | `test_mai_letter.py`, `test_arcade.py` | 舞萌开字母群聊状态机与清理、`ArcadeStore` CRUD/钳制/跨日标注与机厅排卡 NLP 零误触 |
+| | `test_optimizations.py` | 查分优先级、并发预取、封面缓存失效恢复与异步写安全回归测试 |
 | | `test_music_data_init.py`, `test_mai_data_functions.py` | `MusicDataManager` 初始化、搜索与现行 `compute_ra()` 计算 |
 | | `test_chu_functions.py` | CHUNITHM 评级阈值与两位小数截断 `chu_rating()` |
 | | `test_level_progress.py`, `test_rise_suggestion.py` | 等级进度过滤与推分建议（锁定难度索引不跨谱推荐） |
 | | `test_alias_push_session.py`, `test_nlp_service.py` | 群别名推送开关状态与自然语言路由行为 |
 | | `test_fun.py`, `test_make_proxy.py` | 每日运势确定性、代理 URL 规范化 |
-| **渲染与资源缓存** | `test_render_b50.py` | 50 曲 B50 渲染、全 11 档 Rating 框、徽章/星标、`render/assets/` 缺失纯渐变降级 |
-| | `test_render_b30.py`, `test_render_help.py` | B30 与帮助图渲染尺寸及 `HELP_SECTIONS` 结构校验 |
+| **渲染与资源缓存** | `test_render_b50.py`, `test_sprites.py` | 50 曲 B50 渲染（3 主题 + 个性化外观）、12 档 Rating 框、官方贴图与缺失降级 |
+| | `test_render_b30.py`, `test_render_extra.py`, `test_render_help.py` | B30（含 ULTIMA / WORLD'S END）、完成表/未完成表/定数表、底分趋势图与双栏官方主题帮助海报校验 |
 | | `test_cover_cache.py`, `test_image_base64.py`, `test_emoji_sanitize.py` | 封面 5 位补零/.jpg 回退/占位图、Base64 编码、Emoji 清理防豆腐框 |
 
 ---
@@ -72,7 +88,7 @@
 ## 3. 测试、CI 与线上部署运维
 
 ### 3.1 CI 流水线（[.github/workflows/ci.yml](../.github/workflows/ci.yml)）
-- 触发：`push` / `pull_request` 至 `main` 分支（Python `3.11` & `3.12`）。
+- 触发：`push` / `pull_request` 至 `main` 分支（Python `3.10`、`3.11`、`3.12`）。
 - 流程：安装 `requirements.txt` 与 `pytest` → `python -m pytest tests -q` → 全仓库 `ast.parse` 语法烟测。
 
 ### 3.2 在 AstrBot Docker 容器内运行全量测试

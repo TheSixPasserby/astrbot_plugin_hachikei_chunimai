@@ -10,6 +10,8 @@ from ..core.logging import get_logger
 from ..core.utils import DIFF_INDEX_TO_LABEL, parse_range
 from ..data.mai_data import MusicDataManager
 
+from .song_card import song_picture
+
 if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
 
@@ -34,6 +36,8 @@ def _format_music_info(music) -> str:
 async def mai_search_music_handler(
     event: AstrMessageEvent,
     data_mgr: MusicDataManager,
+    cover_cache=None,
+    ds_history=None,
     **_: Any,
 ):
     """查歌。"""
@@ -49,6 +53,9 @@ async def mai_search_music_handler(
             yield plain_result(event, f"未找到包含「{keyword}」的歌曲。")
             return
         if len(results) == 1:
+            if (pic := await song_picture(event, data_mgr, results[0], "maimai", cover_cache, ds_history)):
+                yield pic
+                return
             yield plain_result(event, _format_music_info(results[0]))
             return
 
@@ -232,6 +239,8 @@ async def mai_search_alias_handler(
 async def mai_query_by_id_handler(
     event: AstrMessageEvent,
     data_mgr: MusicDataManager,
+    cover_cache=None,
+    ds_history=None,
     **_: Any,
 ):
     """按 ID 查询歌曲。"""
@@ -245,6 +254,9 @@ async def mai_query_by_id_handler(
         music = data_mgr.music_list.by_id(music_id)
         if not music:
             yield plain_result(event, f"未找到 ID 为 {music_id} 的歌曲。")
+            return
+        if (pic := await song_picture(event, data_mgr, music, "maimai", cover_cache, ds_history)):
+            yield pic
             return
         yield plain_result(event, _format_music_info(music))
     except Exception as e:

@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..clients.lxns import full_song_list
 from ..core.logging import get_logger
 from ..core.storage import async_read_json, async_write_json
+from .unified import (
+    CHU_CHAIN_LABELS,
+    CHU_CLEAR_LABELS,
+    CHU_DIFF_LABELS,
+    CHU_FC_LABELS,
+    CHU_RANK_THRESHOLDS,
+    chu_rank_label,
+    chu_rating,
+)
 
 if TYPE_CHECKING:
     from ..clients.lxns import LxnsAPI
@@ -22,63 +33,7 @@ CHU_LEVEL_LIST = [
     "14", "14+", "15",
 ]
 
-CHU_DIFF_LABELS = ["BASIC", "ADVANCED", "EXPERT", "MASTER", "ULTIMA", "WORLD'S END"]
 CHU_DIFF_INDEX = {label: i for i, label in enumerate(CHU_DIFF_LABELS)}
-
-CHU_RANK_THRESHOLDS = [
-    (1009000, "SSS+"), (1007500, "SSS"), (1005000, "SS+"), (1000000, "SS"),
-    (990000, "S+"), (975000, "S"), (950000, "AAA"), (925000, "AA"),
-    (900000, "A"), (800000, "BBB"), (700000, "BB"), (600000, "B"),
-    (500000, "C"), (0, "D"),
-]
-
-CHU_CLEAR_LABELS = {
-    "catastrophy": "CATASTROPHY", "absolute": "ABSOLUTE", "brave": "BRAVE",
-    "hard": "HARD", "clear": "CLEAR", "failed": "FAILED",
-}
-
-CHU_FC_LABELS = {
-    "alljusticecritical": "AJC", "alljustice": "AJ", "fullcombo": "FC",
-}
-
-CHU_CHAIN_LABELS = {
-    "fullchain": "铂FC", "fullchain2": "金FC",
-}
-
-
-def chu_rank_label(score: int) -> str:
-    for threshold, label in CHU_RANK_THRESHOLDS:
-        if score >= threshold:
-            return label
-    return "D"
-
-
-def chu_rating(level_value: float, score: int) -> float:
-    """计算 CHUNITHM 单曲 Rating（CHUNITHM NEW+ 现行标准，街机截断至两位小数）。"""
-    if score >= 1009000:
-        rating = level_value + 2.15
-    elif score >= 1007500:
-        rating = level_value + 2.0 + (score - 1007500) / 10000
-    elif score >= 1005000:
-        rating = level_value + 1.5 + (score - 1005000) / 5000
-    elif score >= 1000000:
-        rating = level_value + 1.0 + (score - 1000000) / 10000
-    elif score >= 975000:
-        rating = level_value + (score - 975000) / 25000
-    elif score >= 925000:
-        rating = level_value - 3.0 + (score - 925000) / 50000 * 3.0
-    elif score >= 900000:
-        rating = level_value - 5.0 + (score - 900000) / 25000 * 2.0
-    elif score >= 800000:
-        half = (level_value - 5.0) / 2
-        rating = half + (score - 800000) / 100000 * half
-    elif score >= 500000:
-        rating = (score - 500000) / 300000 * ((level_value - 5.0) / 2)
-    else:
-        rating = 0.0
-
-    # 街机游戏中 Rating 计算截断保留到小数点后两位
-    return max(0.0, int(rating * 100) / 100.0)
 
 
 class ChuSong:
@@ -92,9 +47,9 @@ class ChuSong:
         self.artist: str = data.get("artist", "")
         self.genre: str = data.get("genre", "")
         self.bpm: int = data.get("bpm", 0)
-        self.version: int = data.get("version", 0)
+        self.version: int | str = data.get("version", 0)
         self.disabled: bool = data.get("disabled", False)
-        self.difficulties: list[dict] = data.get("difficulties", [])
+        self.difficulties: list[dict] = data.get("difficulties") or []
 
     def get_level(self, idx: int) -> str | None:
         for d in self.difficulties:
@@ -129,7 +84,7 @@ class ChuDataManager:
         """从 Lxns 加载歌曲数据（带本地缓存兜底）。"""
         data = None
         try:
-            raw_data = await self.lxns.chu_song_list()
+            raw_data = await full_song_list(self.lxns.chu_song_list)
             await async_write_json(self._dir / "songs.json", raw_data)
             data = raw_data
         except Exception as e:
@@ -142,16 +97,27 @@ class ChuDataManager:
 
         song_list = data.get("data", data.get("songs", [])) if isinstance(data, dict) else data
 
-        self.songs = {}
+        songs = {}
         ds_map: dict[tuple[int, int], float] = {}
+        versions = (
+            {
+                v["version"]: v["title"]
+                for v in (data.get("versions") or [])
+                if isinstance(v, dict) and "version" in v and "title" in v
+            }
+            if isinstance(data, dict)
+            else {}
+        )
         for s in song_list:
             song = ChuSong(s)
-            self.songs[song.id] = song
+            song.version = versions.get(song.version, song.version)
+            songs[song.id] = song
             for diff in song.difficulties:
                 d_idx = diff.get("difficulty")
                 lv = diff.get("level_value")
                 if d_idx is not None and lv is not None:
                     ds_map[(song.id, int(d_idx))] = float(lv)
+        self.songs = songs
         self._ds_cache = ds_map
         logger.info(f"CHUNITHM: 加载了 {len(self.songs)} 首歌曲")
 
@@ -180,8 +146,7 @@ class ChuDataManager:
         logger.info(f"CHUNITHM: 加载了 {len(self.aliases)} 条别名")
 
     async def load_all(self) -> None:
-        await self.load_songs()
-        await self.load_aliases()
+        await asyncio.gather(self.load_songs(), self.load_aliases())
 
     def get_ds_map(self) -> dict[tuple[int, int], float]:
         """返回已加载的 CHUNITHM 定数查找表 ``{(song_id, diff_idx): level_value}``。"""

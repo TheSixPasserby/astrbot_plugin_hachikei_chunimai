@@ -10,6 +10,12 @@ import time
 from typing import TYPE_CHECKING
 
 from ..core.event import group_id as _group_id, plain_result, user_key as _user_key
+from ..core.event import image_result
+from ..data.plates import resolve_mai_plate_id
+from ..render.plate_preview import render_plate_card
+from .collections import find_collection
+from .plate_catalog import find_plates
+from .score_common import fetch_player_asset, render_image_async
 from ..core.logging import get_logger
 from ..core.pending import PendingManager
 
@@ -25,6 +31,14 @@ _OAUTH_SCOPE = "read_user_profile+read_player+write_player"
 _MENTION_PREFIX_RE = re.compile(r"@\S+\s*")
 
 
+_APPEARANCE = {
+    "mai_icon_id": "舞萌头像", "chu_character_id": "中二角色", "mai_plate_id": "舞萌牌子", "chu_plate_id": "中二牌子",
+    "mai_frame_id": "舞萌背景框", "b50_theme": "舞萌主题",
+}
+_THEMES = {"晴空": "prism", "彩虹": "prism", "圆": "circle", "环": "circle",
+           "魔法": "magical", "绿": "magical"}
+
+
 class AccountService:
     """账号绑定服务：封装 OAuth / 水鱼 Token 的等待状态与业务逻辑。"""
 
@@ -34,11 +48,15 @@ class AccountService:
         group_store: GroupConfigStore,
         config: dict,
         lxns: LxnsAPI,
+        cover_cache=None,
+        runtime=None,
     ) -> None:
         self.user_store = user_store
         self.group_store = group_store
         self.config = config
         self.lxns = lxns
+        self.cover_cache = cover_cache
+        self.runtime = runtime
 
         self._pending_oauth: PendingManager[bool] = PendingManager()
         self._pending_df: PendingManager[bool] = PendingManager()
@@ -260,6 +278,93 @@ class AccountService:
         await self.user_store.remove_divingfish_token(ukey)
         yield self._message(event, "✅ 已解绑水鱼查分器。")
 
+    async def _set_appearance(self, event: AstrMessageEvent, key: str, usage: str):
+        args = event.get_message_str().split()[1:]
+        uid = _user_key(event)
+        if key == "mai_icon_id" and args and args[0].lower() in ("中二", "舞萌", "mai", "chu"):
+            if args.pop(0).lower() in ("中二", "chu"):
+                key = "chu_character_id"
+        if key == "mai_plate_id":
+            if args and args[0].lower() in ("中二", "舞萌", "mai", "chu"):
+                game = args.pop(0).lower()
+            else:
+                gid = _group_id(event)
+                game = self.user_store.get_game_mode(uid) or (
+                    self.group_store.get_group_game_mode(gid) if gid else "maimai"
+                )
+            if game in ("中二", "chunithm", "chu"):
+                key = "chu_plate_id"
+        value = args[0].lower() if len(args) == 1 else ""
+        plate = key in ("mai_plate_id", "chu_plate_id")
+        details = {}
+        icon = key in ("mai_icon_id", "chu_character_id")
+        if plate or icon:
+            game = "chunithm" if key.startswith("chu_") else "maimai"
+            value = " ".join(args)
+        if value in ("重置", "默认", "清除"):
+            value = ""
+        elif key == "b50_theme":
+            value = _THEMES.get(value, value)
+            if value not in ("prism", "circle", "magical"):
+                yield self._message(event, usage)
+                return
+        elif icon and value and not re.fullmatch(r"[0-9]+", value):
+            try:
+                matches = await find_collection(self.runtime or self, game, value, picker=True)
+            except Exception:
+                yield self._message(event, "头像目录暂时不可用，请稍后再试或指定 ID。")
+                return
+            if len(matches) != 1:
+                choices = "\n".join(f"#{r['id']} {r['name']}" for r in matches[:8])
+                yield self._message(event, "请指定头像 ID：\n" + choices if choices else "未找到匹配的头像。")
+                return
+            value = str(matches[0]["id"])
+        elif plate and value and not re.fullmatch(r"[0-9]+", value):
+            pid = resolve_mai_plate_id(value)[0] if game == "maimai" else None
+            if not pid:
+                matches = await find_plates(self.runtime or self, game, value)
+                if len(matches) != 1:
+                    choices = "\n".join(f"#{r['id']} {r['name']}" for r in matches[:8])
+                    yield self._message(event, "请指定牌子 ID：\n" + choices if choices else usage)
+                    return
+                details = matches[0]
+                pid = details["id"]
+            else:
+                details["name"] = value
+            value = str(pid)
+        elif not re.fullmatch(r"[0-9]+", value):
+            yield self._message(event, usage)
+            return
+        await self.user_store.set_pref(uid, key, value)
+        if plate and value:
+            cache = getattr(self.runtime, "chu_covers" if game == "chunithm" else "mai_covers", self.cover_cache)
+            img = await fetch_player_asset(cache, game, "plate", value)
+            if img is not None:
+                title = f"{_APPEARANCE[key]}已设为 {details.get('name') or value}"
+                pic = await render_image_async(render_plate_card, title, int(value), img,
+                                               details.get("description") or "", details.get("genre") or "", game=game)
+                if pic:
+                    yield image_result(event, pic)
+                    return
+        action = f"已设为 {value}" if value else "已重置"
+        yield self._message(event, f"{_APPEARANCE[key]}{action}。")
+
+    async def set_icon(self, event: AstrMessageEvent):
+        async for result in self._set_appearance(event, "mai_icon_id", "用法：设置头像 [mai|chu] <ID|关键词|重置>"):
+            yield result
+
+    async def set_plate(self, event: AstrMessageEvent):
+        async for result in self._set_appearance(event, "mai_plate_id", "用法：设置牌子 [mai|chu] <ID|牌子名|重置>"):
+            yield result
+
+    async def set_frame(self, event: AstrMessageEvent):
+        async for result in self._set_appearance(event, "mai_frame_id", "用法：设置背景框 <ID|重置>"):
+            yield result
+
+    async def set_theme(self, event: AstrMessageEvent):
+        async for result in self._set_appearance(event, "b50_theme", "用法：设置主题 <circle|prism|magical|默认>"):
+            yield result
+
     async def account_status(self, event: AstrMessageEvent):
         """查看当前账号绑定状态。"""
         ukey = _user_key(event)
@@ -289,6 +394,11 @@ class AccountService:
             "",
         ]
 
+        prefs = self.user_store.get_prefs(ukey)
+        items = [f"{label} {prefs[k]}" for k, label in _APPEARANCE.items() if prefs.get(k)]
+        if items:
+            lines.extend(["个人外观：" + " · ".join(items), ""])
+
         if token_expired:
             lines.append("⚠️ **落雪授权已失效**，请重新绑定。")
             lines.append("")
@@ -307,3 +417,15 @@ class AccountService:
             lines.append("⚠️ 你还没有绑定任何查分方式，请先绑定 QQ、水鱼或落雪。")
 
         yield self._message(event, "\n".join(lines))
+
+    async def set_prober(self, event: AstrMessageEvent, game: str):
+        """设置个人默认查分器。"""
+        parts = event.get_message_str().strip().lstrip("/").split()
+        choices = {"水鱼": "divingfish", "落雪": "lxns", "自动": ""}
+        if len(parts) != 2 or parts[1] not in choices:
+            yield plain_result(event, "用法：设置查分器 水鱼 / 落雪 / 自动")
+            return
+        game = {"中二数据源": "chunithm", "舞萌数据源": "maimai"}.get(parts[0], game)
+        await self.user_store.set_pref(_user_key(event), f"prober_{game}", choices[parts[1]])
+        hint = "（中二成绩接口目前仅支持落雪）" if game == "chunithm" and parts[1] == "水鱼" else ""
+        yield plain_result(event, f"个人 {game} 查分器已设为{parts[1]}{hint}")

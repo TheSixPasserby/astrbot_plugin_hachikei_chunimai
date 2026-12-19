@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING, Any
 
+from ..clients.lxns import full_song_list
 from ..clients.cover import CoverCache
 from ..core.errors import MaimaiError, describe_error
 from ..core.event import extract_at_qq, image_result, markdown_result, plain_result
@@ -18,9 +20,11 @@ from ..data.chu_data import (
     ChuDataManager,
     chu_rank_label,
 )
-from ..data.unified import from_chunithm
-from ..render.b30 import render_b30
-from .score_common import prefetch_covers, render_image_async, resolve_lxns_player
+from ..data.unified import chu_rating, from_chunithm
+from ..render.b30 import B30PlayerMeta, render_b30
+from .score_common import enrich_score, fetch_avatar, fetch_player_asset, prefetch_covers, render_image_async, resolve_lxns_player
+
+from .song_card import song_picture
 
 if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
@@ -49,9 +53,12 @@ async def chu_b30_handler(
     qq: int | None = None,
     lxns_token: str = "",
     cover_cache: CoverCache | None = None,
+    user_prefs: dict[str, str] | None = None,
+    b50: bool = False,
     **_: Any,
 ):
     """CHUNITHM B30 查询（优先复用 ChuDataManager 缓存定数表）。"""
+    prefs = user_prefs or {}
     try:
         args = event.get_message_str().strip().split(maxsplit=1)
         query = args[1].strip() if len(args) > 1 else None
@@ -60,7 +67,7 @@ async def chu_b30_handler(
         ds_map = data_mgr.get_ds_map()
         if not ds_map:
             try:
-                song_data = await lxns.chu_song_list()
+                song_data = await full_song_list(lxns.chu_song_list)
                 for s in song_data.get("songs", []):
                     sid = int(s["id"])
                     for diff in s.get("difficulties", []):
@@ -83,9 +90,9 @@ async def chu_b30_handler(
             if use_oauth
             else await lxns.chu_bests(friend_code)
         )
-        bests = bests_data.get("bests", [])
-        selections = bests_data.get("selections", [])
-        new_bests = bests_data.get("new_bests", [])
+        bests = bests_data.get("bests") or []
+        selections = bests_data.get("selections") or []
+        new_bests = bests_data.get("new_bests") or []
 
         name = player.get("name", "未知")
         rating = player.get("rating", 0)
@@ -95,26 +102,77 @@ async def chu_b30_handler(
                 item, ds=ds_map.get((int(item.get("id", 0)), int(item.get("level_index", 3))))
             )
 
+        if b50:
+            selections = []
+            if not new_bests:
+                rows = (await lxns.oauth_get_scores(lxns_token, "chunithm") if use_oauth
+                        else await lxns.chu_scores(friend_code))
+                old, new = [], []
+                for row in rows or []:
+                    score = enrich_score(_to_unified(row), data_mgr, chu=True)
+                    if row.get("rating") is None and score.ds:
+                        row = dict(row, rating=chu_rating(score.ds, score.score))
+                    (new if row.get("is_new", score.is_new) else old).append(row)
+                def top(items, count):
+                    return sorted(items, key=lambda r: float(r.get("rating") or 0), reverse=True)[:count]
+                new_bests = top(new, 20)
+                bests = bests or top(old, 30)
+            bests, new_bests = bests[:30], new_bests[:20]
+
         best_scores = [_to_unified(b) for b in bests]
         selection_scores = [_to_unified(s_) for s_ in selections]
         new_best_scores = [_to_unified(n) for n in new_bests]
+
+        char_obj = player.get("character") or {}
+        char_id = char_obj.get("id") if isinstance(char_obj, dict) else None
+        char_id = prefs.get("chu_character_id") or char_id
+        if char_id is not None:
+            avatar_url = f"https://assets2.lxns.net/chunithm/character/{char_id}.png"
+            avatar_key = f"chu_char_{char_id}"
+        elif qq and fc_arg is None:
+            avatar_url = f"https://q1.qlogo.cn/g?b=qq&nk={qq}&s=100"
+            avatar_key = f"qq_{qq}"
+        else:
+            avatar_url = ""
+            avatar_key = ""
 
         owns_cache = cover_cache is None
         cache = cover_cache or CoverCache(
             data_mgr.cover_dir, game="chunithm", lxns=lxns, http_proxy=lxns.http_proxy
         )
         try:
-            covers = await prefetch_covers(cache, best_scores + selection_scores + new_best_scores)
+            covers, avatar, nameplate = await asyncio.gather(
+                prefetch_covers(cache, best_scores + selection_scores + new_best_scores),
+                fetch_avatar(cache, avatar_url, avatar_key),
+                fetch_player_asset(cache, "chunithm", "plate", prefs.get("chu_plate_id") or player.get("name_plate")),
+            )
         finally:
             if owns_cache:
                 await cache.close()
 
+        trophy = player.get("trophy") or {}
+        class_emblem = player.get("class_emblem") or {}
+        meta = B30PlayerMeta(
+            prober="lxns",
+            over_power=float(player.get("over_power") or 0.0),
+            over_power_progress=float(player.get("over_power_progress") or 0.0),
+            trophy_text=str(trophy.get("name", "")) if isinstance(trophy, dict) else "",
+            trophy_color=str(trophy.get("color", "")) if isinstance(trophy, dict) else "",
+            class_emblem_base=int(class_emblem.get("base") or 0) if isinstance(class_emblem, dict) else 0,
+            class_emblem_medal=int(class_emblem.get("medal") or 0) if isinstance(class_emblem, dict) else 0,
+            avatar=avatar, nameplate=nameplate,
+        )
+
+        sections = [("Best 30", best_scores), ("New 20" if b50 else "New Best 20", new_best_scores)]
+        if not b50:
+            sections.append(("Selection 10", selection_scores))
         b64 = await render_image_async(
             render_b30,
             name,
             float(rating or 0),
-            [("Best 30", best_scores), ("Selection 10", selection_scores), ("New Best 20", new_best_scores)],
+            sections,
             covers,
+            meta=meta,
             label="B30 图片",
         )
         if b64:
@@ -136,10 +194,10 @@ async def chu_b30_handler(
             lines.append("|---|------|------|------|------|--------|-----|")
             total = 0.0
             for i, s in enumerate(items[:limit], 1):
-                r = s.get("rating", 0)
+                r = float(s.get("rating") or 0)
                 total += r
                 fc = CHU_FC_LABELS.get(s.get("full_combo", ""), "-").upper()
-                rank = fmt_rate(s.get("rank"))
+                rank = fmt_rate(s["rank"]) if s.get("rank") else chu_rank_label(int(s.get("score") or 0))
                 lv = ds_map.get((int(s.get("id", 0)), int(s.get("level_index", 3))))
                 ds_str = f"{lv:.1f}" if lv is not None else "?"
                 lines.append(
@@ -149,8 +207,8 @@ async def chu_b30_handler(
             lines.append(f"\n**{title} 均值: {total / min(limit, len(items)):.2f}**\n")
 
         _render_table("Best 30", bests, 30)
+        _render_table("New 20" if b50 else "New Best 20", new_bests, 20)
         _render_table("Selection 10", selections, 10)
-        _render_table("New Best 20", new_bests, 20)
         lines.extend(["", "——————————————", "由落雪咖啡屋提供数据"])
         yield markdown_result(event, "\n".join(lines))
 
@@ -167,6 +225,8 @@ async def chu_minfo_handler(
     data_mgr: ChuDataManager,
     qq: int | None = None,
     lxns_token: str = "",
+    cover_cache=None,
+    ds_history=None,
     **_: Any,
 ):
     """CHUNITHM 单曲成绩查询。"""
@@ -198,13 +258,16 @@ async def chu_minfo_handler(
             else await lxns.chu_scores(fc)
         )
         matched = sorted(
-            [s for s in (all_scores or []) if s.get("id") == song.id],
+            [s for s in (all_scores or []) if str(s.get("id", "")).isdigit() and int(s.get("id", -1)) == song.id],
             key=lambda s: int(s.get("level_index", 0)),
         )
         if not matched:
             yield plain_result(event, f"未找到「{song.title}」的成绩记录。")
             return
 
+        if (pic := await song_picture(event, data_mgr, song, "chunithm", cover_cache, ds_history, matched)):
+            yield pic
+            return
         lines = [f"🎵 {song.title} (ID:{song.id})"]
         for score in matched:
             idx = int(score.get("level_index", 3))
@@ -229,6 +292,8 @@ async def chu_minfo_handler(
 async def chu_search_handler(
     event: AstrMessageEvent,
     data_mgr: ChuDataManager,
+    cover_cache=None,
+    ds_history=None,
     **_: Any,
 ):
     """CHUNITHM 歌曲搜索。"""
@@ -245,6 +310,9 @@ async def chu_search_handler(
             return
 
         if len(results) == 1:
+            if (pic := await song_picture(event, data_mgr, results[0], "chunithm", cover_cache, ds_history)):
+                yield pic
+                return
             yield plain_result(event, _format_chu_song_detail(results[0]))
             return
 
@@ -262,6 +330,8 @@ async def chu_search_handler(
 async def chu_id_handler(
     event: AstrMessageEvent,
     data_mgr: ChuDataManager,
+    cover_cache=None,
+    ds_history=None,
     **_: Any,
 ):
     """CHUNITHM 按 ID 查询。"""
@@ -276,6 +346,9 @@ async def chu_id_handler(
             yield plain_result(event, f"未找到 ID 为 {args[1]} 的歌曲。")
             return
 
+        if (pic := await song_picture(event, data_mgr, song, "chunithm", cover_cache, ds_history)):
+            yield pic
+            return
         yield plain_result(event, _format_chu_song_detail(song))
     except Exception as e:
         yield plain_result(event, f"查询失败：{e}")

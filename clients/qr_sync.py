@@ -86,7 +86,7 @@ class QRSyncService:
             from maimai_py import exceptions as maimai_exceptions
         except ImportError as e:
             raise RuntimeError(
-                "缺少 maimai-py 依赖，请安装：pip install maimai-py>=1.6.0"
+                "缺少 maimai-py 依赖，请安装：pip install maimai-py==1.6.0"
             ) from e
 
         self._imports = {
@@ -139,10 +139,7 @@ class QRSyncService:
         cls = self._load_imports()["DivingFishProvider"]
         if not self._df_client_id or not self._df_client_secret:
             return cls()
-        try:
-            return cls(client_id=self._df_client_id, client_secret=self._df_client_secret)
-        except TypeError:
-            return cls()
+        return cls(client_id=self._df_client_id, client_secret=self._df_client_secret)
 
     def _lxns_provider(self) -> Any:
         return self._load_imports()["LXNSProvider"]()

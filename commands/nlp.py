@@ -5,14 +5,20 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from ..core.event import is_group_message, is_self_message
+from ..core.event import group_id, is_group_message, is_self_message
+from .arcade import ArcadeService
+from .mai_letter import LetterGameService
 from .alias import alias_query_handler
 from .chu_score import chu_alias_query_handler, chu_search_alias_handler
-from .fun import daily_fortune_handler, mai_what_handler, random_song_handler
+from . import prober_ext as extra
+from ..data.filters import parse_mai_filter, parse_chu_filter
+from .fun import _RANDOM_RE, chu_what_handler, daily_fortune_handler, mai_what_handler, random_song_handler
 from .mai_guess import mai_guess_solve_handler
 from .mai_score import mai_score_calc_handler, mai_score_line_handler
 from .mai_search import mai_search_alias_handler
 from .mai_table import (
+    _LEVEL_PROG_RE,
+    _PLATE_RE,
     mai_level_progress_handler,
     mai_plate_progress_handler,
     mai_rating_table_handler,
@@ -26,9 +32,6 @@ if TYPE_CHECKING:
 _SCORE_CALC_RE = re.compile(r"^[\d.]+的[\d.]+是多少分$")
 _FORTUNE_RE = re.compile(r"^(今日mai|今日舞萌|今日运势)$")
 _MAI_WHAT_RE = re.compile(r"^.*mai.*什么")
-_RANDOM_PREFIX_RE = re.compile(r"^[来随给]个")
-_TABLE_RE = re.compile(r"^(?!更新).+?定数表$")
-_PROGRESS_RE = re.compile(r"进度\s*$")
 _RISE_RE = re.compile(r"^我要在")
 _ALIAS_QUERY_RE = re.compile(r"有什么别[名称]$")
 _ALIAS_SEARCH_RE = re.compile(r"(是什么歌|是啥歌)$")
@@ -39,6 +42,8 @@ class NlpService:
 
     def __init__(self, runtime: PluginRuntime) -> None:
         self.rt = runtime
+        self.letter = LetterGameService(runtime)
+        self.arcade = ArcadeService(getattr(runtime, "arcade_store", None))
 
     async def handle(self, event: AstrMessageEvent):
         """路由自然语言消息（不含账号/同步的 pending 监听）。"""
@@ -48,6 +53,25 @@ class NlpService:
         text = event.get_message_str().strip()
         if not text:
             return
+        if is_group_message(event) and not text.startswith("/"):
+            if self.letter.has_active(group_id(event)):
+                action = None
+                if text == "不玩了":
+                    action = "stop", ""
+                elif match := re.fullmatch(r"开字母\s*(.+)", text):
+                    action = "letter", match[1]
+                elif match := re.fullmatch(r"开歌\s*(#?\d+\s+.+)", text):
+                    action = "song", match[1]
+                if action:
+                    async for result in self.letter.play(event, *action):
+                        yield result
+                    return
+            if self.arcade.store is not None and not (
+                text == "j" and getattr(event, "is_at_or_wake_command", False)
+            ):
+                async for result in self.arcade.try_nlp(event):
+                    yield result
+                    return
         game = self.rt.resolve_game(event)
 
         if game == "maimai":
@@ -70,12 +94,12 @@ class NlpService:
                     yield r
                 return
 
-            if _MAI_WHAT_RE.match(text):
-                async for r in mai_what_handler(event, self.rt.music_data):
+            if _MAI_WHAT_RE.match(text) and not text.endswith("有什么歌"):
+                async for r in mai_what_handler(event, self.rt.music_data, rt=self.rt):
                     yield r
                 return
 
-            if _RANDOM_PREFIX_RE.match(text):
+            if _RANDOM_RE.fullmatch(text):
                 async for r in random_song_handler(event, self.rt.music_data):
                     yield r
                 return
@@ -85,12 +109,7 @@ class NlpService:
                     yield r
                 return
 
-            if _TABLE_RE.match(text):
-                async for r in mai_rating_table_handler(event, self.rt.music_data):
-                    yield r
-                return
-
-            if _PROGRESS_RE.search(text):
+            if text.endswith("进度") and (_PLATE_RE.fullmatch(text) or _LEVEL_PROG_RE.fullmatch(text)):
                 qq = self.rt.get_qq(event)
                 df_token = self.rt.get_df_token(event)
                 if text[:1].isdigit():
@@ -100,7 +119,8 @@ class NlpService:
                         yield r
                 else:
                     async for r in mai_plate_progress_handler(
-                        event, self.rt.api, self.rt.music_data, qq=qq, token=df_token
+                        event, self.rt.api, self.rt.music_data, qq=qq, token=df_token,
+                        cover_cache=self.rt.mai_covers,
                     ):
                         yield r
                 return
@@ -120,6 +140,81 @@ class NlpService:
                 ):
                     yield r
                 return
+
+        # 整条消息必须完全解析，避免聊天片段或已有的显式指令被再次消费。
+        if text.startswith("/") or text.isdigit() or len(text) > 160:
+            return
+        if text == "秋什么" and not getattr(event, "is_at_or_wake_command", False):
+            async for r in chu_what_handler(event, self.rt.chu_data):
+                yield r
+            return
+        history = re.fullmatch(r"(中二|舞萌)?(.+?)定数历史", text)
+        if history and text not in ("更新定数历史", "中二定数历史", "舞萌定数历史") and history[2].strip():
+            target = {"中二": "chunithm", "舞萌": "maimai"}.get(history[1], game)
+            async for result in extra.ds_history_handler(event, self.rt, history[2], game=target):
+                yield result
+            return
+        jp = re.fullmatch(r"(中二|舞萌)?((?:日服|jp)\s*\d{1,2}(?:\+|\.\d)?)定数表(?:\s+(\d+))?", text, re.I)
+        if jp:
+            target = {"中二": "chunithm", "舞萌": "maimai"}.get(jp[1], game)
+            arg = jp[2] + (" " + jp[3] if jp[3] else "")
+            if target == "chunithm":
+                route = extra.chu_ds_table_handler(event, self.rt, arg)
+            else:
+                route = mai_rating_table_handler(event, self.rt.music_data, self.rt.mai_covers, rt=self.rt, arg=arg)
+            async for result in route:
+                yield result
+            return
+        dan = re.fullmatch(
+            r"随机(超上级?|[红紫](?:超上|初|中|上)级|(?:expert|master)\s*(?:超上|初|中|上)级|真?[初二三四五六七八九十]段|[真里]皆传)",
+            text,
+            re.I,
+        )
+        if dan:
+            async for r in extra.random_dan_handler(event, self.rt, dan[1]):
+                yield r
+            return
+        suffix = re.fullmatch(
+            r"(.+?)(未完成表|完成表|分数列表|定数表|有什么歌|b40|b30|b50|50)(?:\s+(\d+))?", text, re.I
+        )
+        pick = text.startswith("随个") and (game == "chunithm" or not _RANDOM_RE.fullmatch(text))
+        if suffix or pick:
+            arg, kind, page = suffix.groups() if suffix else (text[2:], "有什么歌", None)
+            kind = kind.lower()
+            target = "chunithm" if kind == "b30" else "maimai" if kind == "b40" else game
+            if kind in ("完成表", "未完成表"):
+                if arg.startswith("中二"):
+                    target, arg = "chunithm", arg[2:].strip()
+                elif game == "maimai" and parse_mai_filter(arg).unmatched:
+                    target = "chunithm"
+            if page and kind != "分数列表":
+                return
+            if arg in ("舞萌", "中二") and kind == "定数表":
+                return
+            if kind == "50" and arg.lower() in ("r", "b", "ap", "mai", "maib", "歌", "最近", "cb"):
+                return
+            q = (parse_chu_filter if target == "chunithm" else parse_mai_filter)(arg)
+            if not q.summary or q.unmatched:
+                return
+            if kind == "定数表":
+                route = (
+                    extra.chu_ds_table_handler(event, self.rt, arg)
+                    if target == "chunithm"
+                    else mai_rating_table_handler(
+                        event, self.rt.music_data, getattr(self.rt, "mai_covers", None), rt=self.rt
+                    )
+                )
+            elif kind in ("完成表", "未完成表"):
+                route = extra.completion_table_handler(event, self.rt, arg, game=target, unfinished=kind == "未完成表")
+            elif kind == "分数列表":
+                route = extra.score_list_handler(event, self.rt, arg + (" " + page if page else ""))
+            elif kind == "有什么歌":
+                route = extra.search_handler(event, self.rt, arg, pick=pick)
+            else:
+                route = extra.custom_best_handler(event, self.rt, arg, game=target, size=int(kind[-2:]))
+            async for r in route:
+                yield r
+            return
 
         if _ALIAS_QUERY_RE.search(text):
             if game == "chunithm":

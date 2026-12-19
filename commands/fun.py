@@ -31,7 +31,7 @@ async def daily_fortune_handler(event: AstrMessageEvent, data_mgr: MusicDataMana
     seed = int(f"{qq_hash(qq)}{today}")
     rng = random.Random(seed)
 
-    music = secure_choice(list(data_mgr.music_list)) if data_mgr.music_list else None
+    music = rng.choice(data_mgr.music_list) if data_mgr.music_list else None
     fortune = rng.choice(_FORTUNES)
 
     lines = [f"🎱 今日运势 — {fortune[0]}", fortune[1]]
@@ -42,6 +42,32 @@ async def daily_fortune_handler(event: AstrMessageEvent, data_mgr: MusicDataMana
 
 async def mai_what_handler(event: AstrMessageEvent, data_mgr: MusicDataManager, **_: Any):
     """mai什么 — 随机推荐。"""
+    rt = _.get("rt")
+    if rt and event.get_message_str().strip().endswith("推分"):
+        from .score_common import fetch_mai_all_scores
+        from ..data.unified import bump_mai_ideal_achievement
+
+        try:
+            player = await fetch_mai_all_scores(rt, event)
+        except Exception:
+            player = None
+        choices = []
+        if player:
+            for new, limit in [(False, 35), (True, 15)]:
+                pool = sorted((s for s in player.scores if s.is_new == new), key=lambda s: -s.rating)
+                floor = pool[limit - 1].rating if len(pool) >= limit else 0
+                for score in pool[: limit + 20]:
+                    target = bump_mai_ideal_achievement(score.achievements)
+                    gain = MusicDataManager.compute_ra(
+                        score.ds or 0, target, is_ap=score.fc in ("ap", "app")
+                    ) - max(floor, score.rating)
+                    if gain > 0:
+                        choices.append(
+                            f"{score.title} {score.level_label} · {score.achievements:.4f}% → {target}% · Rating +{gain:g}"
+                        )
+        if choices:
+            yield plain_result(event, secure_choice(choices))
+            return
     music = secure_choice(list(data_mgr.music_list)) if data_mgr.music_list else None
     if not music:
         yield plain_result(event, "曲库为空。")
@@ -80,6 +106,30 @@ async def random_song_handler(event: AstrMessageEvent, data_mgr: MusicDataManage
     levels = " / ".join(music.level)
     yield plain_result(
         event,
-        f"🎵 随机选歌：{music.title}\n"
-        f"  类型: {music.type} | 难度: {levels}",
+        f"🎵 随机选歌：{music.title}\n  类型: {music.type} | 难度: {levels}",
+    )
+
+
+async def roll_handler(event):
+    options = event.get_message_str().strip().split()[1:]
+    if not options:
+        value = random.randint(1, 100)
+    elif len(options) == 1 and re.fullmatch(r"[+-]?\d+", options[0]):
+        if len(options[0]) > 100 or int(options[0]) <= 0:
+            yield plain_result(event, "请提供正整数上限。")
+            return
+        value = random.randint(1, int(options[0]))
+    else:
+        value = secure_choice(options)
+    yield plain_result(event, str(value))
+
+
+async def chu_what_handler(event, data_mgr):
+    song = data_mgr.random_song()
+    if not song:
+        yield plain_result(event, "曲库为空。")
+        return
+    levels = " / ".join(str(d.get("level_value") or "-") for d in song.difficulties)
+    yield plain_result(
+        event, f"{song.id} · {song.title}\n{song.artist} · {song.genre} · BPM {song.bpm}\n定数 {levels}"
     )

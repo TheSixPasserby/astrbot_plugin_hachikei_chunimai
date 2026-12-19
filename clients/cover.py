@@ -7,6 +7,10 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import secrets
+import time
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -59,7 +63,8 @@ class CoverCache(BaseHTTPClient):
         self.cover_dir = Path(cover_dir)
         self.cover_dir.mkdir(parents=True, exist_ok=True)
         self._lxns = lxns
-        self._semaphore = asyncio.Semaphore(concurrency)
+        self._semaphore = asyncio.Semaphore(max(1, concurrency))
+        self._inflight: dict[int, asyncio.Task[Path]] = {}
 
     def path(self, song_id: int) -> Path:
         return self.cover_dir / f"{song_id}.png"
@@ -67,15 +72,16 @@ class CoverCache(BaseHTTPClient):
     async def get(self, song_id: int) -> Image.Image:
         """获取封面（本地优先，缺失时下载）。失败返回占位图，绝不抛异常。"""
         p = self.path(song_id)
+        refresh = False
         if p.exists():
             try:
-                return _open_rgba(p)
+                return await asyncio.to_thread(_open_rgba, p)
             except OSError:
-                pass
+                refresh = True
         try:
-            await self.download(song_id)
+            await self.download(song_id, refresh=refresh)
             if p.exists():
-                return _open_rgba(p)
+                return await asyncio.to_thread(_open_rgba, p)
         except Exception as e:
             msg = str(e)
             level = (
@@ -93,22 +99,58 @@ class CoverCache(BaseHTTPClient):
         img_map = dict(zip(unique_ids, imgs))
         return [img_map[mid] for mid in song_ids]
 
-    async def download(self, song_id: int) -> Path:
-        """下载封面到本地缓存。返回路径，失败抛异常。"""
+    async def _download_once(self, song_id: int) -> Path:
         async with self._semaphore:
             p = self.path(song_id)
-            if p.exists():
-                return p
-
             for url in self._candidate_urls(song_id):
                 try:
                     data = await self._fetch(url)
                 except Exception:
                     continue
                 if data:
-                    await asyncio.to_thread(p.write_bytes, data)
+                    tmp = p.with_name(f".{p.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+
+                    def _atomic_write() -> None:
+                        with Image.open(BytesIO(data)) as image:
+                            image.load()
+                        try:
+                            tmp.write_bytes(data)
+                            tmp.replace(p)
+                        finally:
+                            tmp.unlink(missing_ok=True)
+
+                    try:
+                        await asyncio.to_thread(_atomic_write)
+                    except OSError:
+                        continue
                     return p
             raise RuntimeError(f"封面下载失败: {song_id}")
+
+    async def download(self, song_id: int, *, refresh: bool = False) -> Path:
+        """下载封面到本地缓存（同 song_id 并发去重 + 原子落盘）。返回路径，失败抛异常。"""
+        p = self.path(song_id)
+        if not refresh and p.exists():
+            return p
+        task = self._inflight.get(song_id)
+        if task is None or task.done():
+            task = asyncio.create_task(self._download_once(song_id))
+            self._inflight[song_id] = task
+
+            def finished(done: asyncio.Task[Path]) -> None:
+                if self._inflight.get(song_id) is done:
+                    self._inflight.pop(song_id, None)
+                if not done.cancelled():
+                    done.exception()  # 等待方可能已取消
+
+            task.add_done_callback(finished)
+        return await asyncio.shield(task)
+
+    async def close(self) -> None:
+        tasks = list(self._inflight.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await super().close()
 
     def _candidate_urls(self, song_id: int) -> list[str]:
         """封面 URL 候选（按 game 区分数据源，水鱼封面支持 5 位补零与 .png/.jpg 兜底）。"""
@@ -146,6 +188,7 @@ class CoverCache(BaseHTTPClient):
         cache_key: str | None = None,
         *,
         timeout: float = 3.0,
+        ttl_seconds: float = 86400.0,
     ) -> Image.Image | None:
         """获取通用远程图片（如玩家头像）并可选缓存至 ``avatars/``，超时或失败返回 None。"""
         if not url:
@@ -158,19 +201,29 @@ class CoverCache(BaseHTTPClient):
             cache_path = avatar_dir / f"{safe_key}.png"
             if cache_path.exists():
                 try:
-                    return _open_rgba(cache_path)
+                    age = time.time() - cache_path.stat().st_mtime
+                    if ttl_seconds <= 0 or age < ttl_seconds:
+                        return await asyncio.to_thread(_open_rgba, cache_path)
                 except OSError:
                     pass
         try:
             data = await self._fetch(url, timeout=timeout)
             if not data:
                 return None
-            from io import BytesIO
-            with Image.open(BytesIO(data)) as im:
-                rgba = im.convert("RGBA")
-            if cache_path is not None:
-                await asyncio.to_thread(rgba.save, cache_path, format="PNG")
-            return rgba
+
+            def _decode_and_save() -> Image.Image:
+                with Image.open(BytesIO(data)) as im:
+                    rgba = im.convert("RGBA")
+                if cache_path is not None:
+                    tmp = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+                    try:
+                        rgba.save(tmp, format="PNG")
+                        tmp.replace(cache_path)
+                    finally:
+                        tmp.unlink(missing_ok=True)
+                return rgba
+
+            return await asyncio.to_thread(_decode_and_save)
         except Exception as e:
             logger.debug(f"头像/图片获取失败 ({url}): {e}")
             return None
