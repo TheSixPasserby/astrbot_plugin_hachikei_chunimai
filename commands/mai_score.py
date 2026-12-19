@@ -23,6 +23,7 @@ from ..core.utils import (
 from ..data.mai_data import MusicDataManager, maimai_constants
 from ..data.unified import from_divingfish_chart, from_lxns_maimai
 from ..render.b50 import B50PlayerMeta, render_b50
+from ..render.ginfo import GinfoCardData, render_ginfo_card
 from ..render.image_utils import image_to_base64, pie_chart
 from .score_common import fetch_avatar, fetch_player_asset, prefetch_covers, render_image_async, resolve_lxns_player
 
@@ -36,12 +37,63 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 _SCORELINE_RE = re.compile(
-    r"^(?:分数线|mailine)\s+([\d.]+)%?\s+(.+?)"
+    r"^(?:分数线|mailine)\s+([a-zA-Z0-9.+]+)%?\s+(.+?)"
     r"(?:\s+(绿|黄|红|紫|白|basic|advanced|expert|master|remaster|re:master))?$",
     re.I,
 )
+_MAI_SCORELINE_RANKS = {
+    "sss+": 100.5, "sss": 100.0, "ss+": 99.5, "ss": 99.0,
+    "s+": 98.0, "s": 97.0, "aaa": 94.0, "aa": 90.0, "a": 80.0,
+}
 _SCORE_CALC_RE = re.compile(r"^([\d.]+)的([\d.]+)是多少分$")
 _DIST_LABELS = ["D", "C", "B", "BB", "BBB", "A", "AA", "AAA", "S", "S+", "SS", "SS+", "SSS", "SSS+"]
+
+
+def compute_mai_score_line(notes: Any, target: float) -> dict[str, float | int]:
+    """按 maimai DX 真实加权计分规则（总分上限 101.0%）计算各判定扣分与容错。"""
+    tap = int(getattr(notes, "tap", 0) or 0)
+    hold = int(getattr(notes, "hold", 0) or 0)
+    slide = int(getattr(notes, "slide", 0) or 0)
+    touch = int(getattr(notes, "touch", 0) or 0)
+    brk = int(getattr(notes, "brk", 0) or 0)
+    total_notes = tap + hold + slide + touch + brk
+    base_weight = tap + 2 * hold + 3 * slide + touch + 5 * brk
+    max_ach = 101.0 if brk > 0 else 100.0
+    if total_notes <= 0 or base_weight <= 0:
+        raise ValueError("该谱面物量数据异常（总物量为 0），无法计算分数线。")
+    gap = max_ach - target
+    if gap < -1e-9:
+        raise ValueError(f"目标超过理论最高达成率 ({max_ach:.1f}%)，无法计算。")
+    gap = max(0.0, gap)
+    tap_great = 20.0 / base_weight
+    tap_good = 50.0 / base_weight
+    tap_miss = 100.0 / base_weight
+    res: dict[str, float | int] = {
+        "total_notes": total_notes,
+        "base_weight": base_weight,
+        "brk": brk,
+        "max_ach": max_ach,
+        "gap": gap,
+        "tap_great_loss": tap_great,
+        "hold_great_loss": tap_great * 2,
+        "slide_great_loss": tap_great * 3,
+        "tap_good_loss": tap_good,
+        "tap_miss_loss": tap_miss,
+        "max_tap_great": int(gap / tap_great + 1e-9),
+        "max_tap_good": int(gap / tap_good + 1e-9),
+        "max_tap_miss": int(gap / tap_miss + 1e-9),
+    }
+    if brk > 0:
+        b50 = 0.25 / brk
+        b100 = 0.50 / brk
+        b2000 = (100.0 / base_weight) + (0.60 / brk)
+        res.update({
+            "break_50_loss": b50,
+            "break_100_loss": b100,
+            "break_2000_loss": b2000,
+            "max_break_50": int(gap / b50 + 1e-9),
+        })
+    return res
 
 
 def _format_multi_match(results: list, limit: int = 10) -> str:
@@ -239,9 +291,11 @@ async def mai_ginfo_handler(
     api: MaimaiAPI,
     data_mgr: MusicDataManager,
     qq: int | None = None,
+    cover_cache: CoverCache | None = None,
+    ds_history=None,
     **_: Any,
 ):
-    """全球歌曲统计（本地谱面统计 + Pillow 饼图）。"""
+    """全球歌曲统计（有封面缓存时输出 2027 高清统计卡片，否则回退文字 + 饼图）。"""
     try:
         args = event.get_message_str().strip().split()
         if len(args) < 2:
@@ -269,6 +323,66 @@ async def mai_ginfo_handler(
             return
 
         label = DIFF_INDEX_TO_LABEL.get(diff_idx, str(diff_idx))
+        if cover_cache is not None:
+            try:
+                rank_dist: list[tuple[str, float]] = []
+                if stats.dist:
+                    total_dist = float(sum(v for v in stats.dist if v > 0))
+                    if total_dist > 0:
+                        low_sum = sum(v for v in stats.dist[:5] if v > 0)
+                        ordered = [
+                            ("SSS+", stats.dist[13] if len(stats.dist) > 13 else 0),
+                            ("SSS", stats.dist[12] if len(stats.dist) > 12 else 0),
+                            ("SS+", stats.dist[11] if len(stats.dist) > 11 else 0),
+                            ("SS", stats.dist[10] if len(stats.dist) > 10 else 0),
+                            ("S+", stats.dist[9] if len(stats.dist) > 9 else 0),
+                            ("S", stats.dist[8] if len(stats.dist) > 8 else 0),
+                            ("AAA", stats.dist[7] if len(stats.dist) > 7 else 0),
+                            ("AA", stats.dist[6] if len(stats.dist) > 6 else 0),
+                            ("A", stats.dist[5] if len(stats.dist) > 5 else 0),
+                            ("≤BBB", low_sum),
+                        ]
+                        rank_dist = [(k, v / total_dist * 100.0) for k, v in ordered]
+                fc_dist: list[tuple[str, float]] = []
+                counts = getattr(stats, "fc_dist", None)
+                if counts and len(counts) == 5 and (fc_total := sum(counts)) > 0:
+                    fc_dist = [
+                        (lbl, value / fc_total * 100.0)
+                        for lbl, value in zip(("FC", "FC+", "AP", "AP+"), counts[1:])
+                    ]
+                jp_ds = None
+                if ds_history is not None:
+                    try:
+                        jp_ds = ds_history.get_jp_latest_ds("maimai", str(music.id), diff_idx)
+                    except Exception:
+                        jp_ds = None
+                charter = music.charts[diff_idx].charter if diff_idx < len(music.charts) else ""
+                card = GinfoCardData(
+                    song_id=str(music.id),
+                    title=music.title,
+                    artist=music.basic_info.artist,
+                    chart_type=music.type,
+                    diff_index=diff_idx,
+                    level_label=str(music.level[diff_idx]),
+                    ds=float(music.ds[diff_idx]) if diff_idx < len(music.ds) else 0.0,
+                    fit_diff=float(stats.fit_diff) if stats.fit_diff else None,
+                    jp_ds=jp_ds,
+                    charter=charter,
+                    play_count=int(stats.cnt or 0),
+                    avg_ach=float(stats.avg or 0.0),
+                    avg_dx=float(stats.avg_dx or 0.0),
+                    std_dev=float(stats.std_dev or 0.0),
+                    rank_dist=rank_dist,
+                    fc_dist=fc_dist,
+                )
+                cover = await cover_cache.get(int(music.id))
+                pic = await render_image_async(render_ginfo_card, card, cover, label="全服统计卡片")
+                if pic:
+                    yield image_result(event, pic)
+                    return
+            except Exception:
+                logger.exception("ginfo 卡片渲染失败，回退文字模式")
+
         lines = [
             f"📊 {music.title} [{label}] 全球统计",
             f"游玩次数: {stats.cnt:.0f}" if stats.cnt else "游玩次数: N/A",
@@ -314,7 +428,7 @@ async def mai_score_line_handler(
     data_mgr: MusicDataManager,
     **_: Any,
 ):
-    """分数线计算（同时支持 `分数线` 与 `mailine`）。"""
+    """分数线计算（同时支持 `分数线` 与 `mailine`，按 maimai DX 真实加权规则计算）。"""
     try:
         text = event.get_message_str().strip()
         m = _SCORELINE_RE.match(text)
@@ -322,14 +436,22 @@ async def mai_score_line_handler(
             if "帮助" in text:
                 yield plain_result(
                     event,
-                    "分数线用法：分数线 <目标%> <歌曲名> [难度]\n"
-                    "例如：分数线 100.5% 幻影鬼andestly 紫",
+                    "分数线用法：分数线 <目标%或评级> <歌曲名> [难度]\n"
+                    "例如：分数线 100.5% 834 紫  或  分数线 sss+ 系ぎて 紫",
                 )
                 return
-            yield plain_result(event, "用法：分数线 <目标%> <歌曲名> [难度]")
+            yield plain_result(event, "用法：分数线 <目标%或评级> <歌曲名> [难度]")
             return
 
-        target = float(m.group(1))
+        raw_target = m.group(1).strip().lower()
+        if raw_target in _MAI_SCORELINE_RANKS:
+            target = _MAI_SCORELINE_RANKS[raw_target]
+        else:
+            try:
+                target = float(raw_target)
+            except ValueError:
+                yield plain_result(event, "目标格式错误，请输入达成率（如 100.5%）或评级（如 SSS+ / SSS）。")
+                return
         query = m.group(2).strip()
         diff_idx = parse_diff_index(m.group(3), default=3)
         assert diff_idx is not None
@@ -346,27 +468,26 @@ async def mai_score_line_handler(
             return
 
         notes = music.charts[diff_idx].notes
-        total_notes = notes.tap + notes.hold + notes.slide + notes.brk + getattr(notes, "touch", 0)
-        if total_notes <= 0:
-            yield plain_result(event, "该谱面物量数据异常（总物量为 0），无法计算分数线。")
+        try:
+            calc = compute_mai_score_line(notes, target)
+        except ValueError as err:
+            yield plain_result(event, str(err))
             return
 
-        gap = 100.5 - target
-        if gap < 0:
-            yield plain_result(event, "目标超过 100.5%，无法计算。")
-            return
-
-        per_note = 100.0 / total_notes
-        max_great = int(gap / (per_note * 0.5))
         label = DIFF_INDEX_TO_LABEL.get(diff_idx, str(diff_idx))
-        yield plain_result(
-            event,
-            f"🎵 {music.title} [{label}]\n"
-            f"目标: {target}%\n"
-            f"总 Note 数: {total_notes}\n"
-            f"允许 TAP GREAT: ≤ {max_great} 个\n"
-            f"（每 GREAT 损失 {per_note * 0.5:.3f}%）",
-        )
+        lines = [
+            f"🎵 {music.title} [{label}]（{music.level[diff_idx]} / {music.ds[diff_idx]:.1f}）",
+            f"目标: {target:.4f}%（容错空间 {calc['gap']:.4f}%）",
+            f"总 Note 数: {calc['total_notes']}（加权基数 {calc['base_weight']}）",
+            f"允许 TAP GREAT: ≤ {calc['max_tap_great']} 个（1 个 -{calc['tap_great_loss']:.4f}%）",
+            f"等效换算: HOLD GR = 2× | SLIDE GR = 3× | GOOD = 2.5× | MISS = 5×",
+        ]
+        if calc["brk"] > 0:
+            lines.append(
+                f"BREAK ({calc['brk']}个): 50落 -{calc['break_50_loss']:.4f}% (≤{calc['max_break_50']}个) | "
+                f"100落 -{calc['break_100_loss']:.4f}% | 2000GR -{calc['break_2000_loss']:.4f}%"
+            )
+        yield plain_result(event, "\n".join(lines))
 
     except Exception as e:
         logger.exception("分数线计算异常")

@@ -11,7 +11,7 @@ from ..clients.cover import CoverCache
 from ..core.errors import MaimaiError, describe_error
 from ..core.event import extract_at_qq, image_result, markdown_result, plain_result
 from ..core.logging import get_logger
-from ..core.utils import fmt_rate
+from ..core.utils import fmt_rate, parse_range
 from ..data.chu_data import (
     CHU_CHAIN_LABELS,
     CHU_CLEAR_LABELS,
@@ -34,6 +34,44 @@ logger = get_logger(__name__)
 
 _CHU_ALIAS_QUERY_RE = re.compile(r"^(.+)\s有什么别[名称]$")
 _CHU_ALIAS_SEARCH_RE = re.compile(r"^(.+?)(是什么歌|是啥歌)$")
+_CHU_SCORELINE_RE = re.compile(
+    r"^(?:分数线|chuline|中二分数线)\s+([a-zA-Z0-9.+wW]+)\s+(.+?)"
+    r"(?:\s+(绿|黄|红|紫|黑|basic|advanced|expert|master|ultima|ult))?$",
+    re.I,
+)
+_CHU_SCORELINE_RANKS = {
+    "sss+": 1009000, "sss": 1007500, "ss+": 1005000, "ss": 1000000,
+    "s+": 990000, "s": 975000, "aaa": 950000, "aa": 925000, "a": 900000,
+}
+_CHU_DIFF_PARSE = {
+    "绿": 0, "basic": 0, "bas": 0,
+    "黄": 1, "advanced": 1, "adv": 1,
+    "红": 2, "expert": 2, "exp": 2,
+    "紫": 3, "master": 3, "mas": 3,
+    "黑": 4, "ultima": 4, "ult": 4,
+}
+
+
+def compute_chu_score_line(total_notes: int, target: int) -> dict[str, float | int]:
+    """按 CHUNITHM 真实计分规则（满分 1,010,000）计算各判定扣分与容错。"""
+    if total_notes <= 0:
+        raise ValueError("该谱面物量数据异常（总物量为 0），无法计算分数线。")
+    if target > 1_010_000 or target < 0:
+        raise ValueError("目标分数需在 0 ~ 1010000 之间。")
+    gap = 1_010_000 - target
+    j_loss = 10_000.0 / total_notes
+    a_loss = 510_000.0 / total_notes
+    m_loss = 1_010_000.0 / total_notes
+    return {
+        "total_notes": total_notes,
+        "gap": gap,
+        "justice_loss": j_loss,
+        "attack_loss": a_loss,
+        "miss_loss": m_loss,
+        "max_justice": int(gap / j_loss + 1e-9),
+        "max_attack": int(gap / a_loss + 1e-9),
+        "max_miss": int(gap / m_loss + 1e-9),
+    }
 
 
 def _format_chu_song_detail(song) -> str:
@@ -413,3 +451,192 @@ async def chu_search_alias_handler(
     except Exception as e:
         logger.exception("CHUNITHM 别名查歌异常")
         yield plain_result(event, f"查询失败：{e}")
+
+
+async def chu_score_line_handler(
+    event: AstrMessageEvent,
+    data_mgr: ChuDataManager,
+    **_: Any,
+):
+    """CHUNITHM 分数线计算（支持分数与 SSS+/SSS 等评级简写）。"""
+    try:
+        text = event.get_message_str().strip().lstrip("/")
+        m = _CHU_SCORELINE_RE.match(text)
+        if not m:
+            yield plain_result(
+                event,
+                "用法：chuline <目标分数或评级> <歌曲名/ID> [难度]\n"
+                "例如：中二分数线 1007500 ENDYMION 紫  或  chuline sss+ 2184 黑",
+            )
+            return
+
+        raw_target = m.group(1).strip().lower()
+        if raw_target in _CHU_SCORELINE_RANKS:
+            target = _CHU_SCORELINE_RANKS[raw_target]
+        elif raw_target.endswith("w"):
+            try:
+                target = int(round(float(raw_target[:-1]) * 10000))
+            except ValueError:
+                yield plain_result(event, "目标分数格式错误。")
+                return
+        else:
+            try:
+                target = int(float(raw_target))
+            except ValueError:
+                yield plain_result(event, "目标分数格式错误，请输入如 1007500 或 SSS+。")
+                return
+
+        query = m.group(2).strip()
+        diff_token = (m.group(3) or "").strip().lower()
+        diff_idx = _CHU_DIFF_PARSE.get(diff_token, 3)
+
+        song = data_mgr.resolve_song(query)
+        if not song:
+            yield plain_result(event, "未找到匹配的 CHUNITHM 歌曲。")
+            return
+
+        diff = next((d for d in song.difficulties if d.get("difficulty") == diff_idx), None)
+        if not diff:
+            yield plain_result(event, f"该歌曲没有 {CHU_DIFF_LABELS[diff_idx]} 难度。")
+            return
+
+        notes = diff.get("notes") or {}
+        total_notes = int(notes.get("total") or 0) if isinstance(notes, dict) else 0
+        if total_notes <= 0 and isinstance(notes, dict):
+            total_notes = sum(int(notes.get(k) or 0) for k in ("tap", "hold", "slide", "air", "flick"))
+        try:
+            calc = compute_chu_score_line(total_notes, target)
+        except ValueError as err:
+            yield plain_result(event, str(err))
+            return
+
+        lv = diff.get("level", "?")
+        ds = diff.get("level_value")
+        ds_text = f" / {float(ds):.1f}" if ds is not None else ""
+        yield plain_result(
+            event,
+            f"🎵 {song.title} [{CHU_DIFF_LABELS[diff_idx]}]（{lv}{ds_text}）\n"
+            f"目标: {target:,}（容错空间 {calc['gap']:,} 分）\n"
+            f"总 Note 数: {calc['total_notes']}\n"
+            f"允许 JUSTICE: ≤ {calc['max_justice']} 个（1 个 -{calc['justice_loss']:.1f}）\n"
+            f"允许 ATTACK: ≤ {calc['max_attack']} 个（1 个 -{calc['attack_loss']:.1f}，约 51×J）\n"
+            f"允许 MISS: ≤ {calc['max_miss']} 个（1 个 -{calc['miss_loss']:.1f}，约 101×J）",
+        )
+    except Exception as e:
+        logger.exception("CHUNITHM 分数线计算异常")
+        yield plain_result(event, f"计算失败：{e}")
+
+
+async def chu_search_base_handler(
+    event: AstrMessageEvent,
+    data_mgr: ChuDataManager,
+    **_: Any,
+):
+    """CHUNITHM 按定数或定数范围查歌。"""
+    args = event.get_message_str().strip().split(maxsplit=1)
+    if len(args) < 2:
+        yield plain_result(event, "用法：chubase <定数或范围，如 14.5 或 14.0-14.5>")
+        return
+    bounds = parse_range(args[1])
+    if bounds is None:
+        yield plain_result(event, "格式错误，请输入如 14.5 或 14.0-14.5")
+        return
+    low, high = bounds
+    results: list[tuple[float, str]] = []
+    for song in data_mgr.songs.values():
+        for d in song.difficulties:
+            val = d.get("level_value")
+            if val is None:
+                continue
+            ds = float(val)
+            if low <= ds <= high:
+                idx = int(d.get("difficulty", 3))
+                label = CHU_DIFF_LABELS[idx] if 0 <= idx < len(CHU_DIFF_LABELS) else str(idx)
+                results.append((ds, f"{song.id}. [{label} {ds:.1f}] {song.title}"))
+    results.sort(key=lambda x: (x[0], x[1]))
+    if not results:
+        yield plain_result(event, f"未找到 CHUNITHM 定数在 {low}-{high} 范围内的谱面。")
+        return
+    lines = [f"CHUNITHM 定数 {low}~{high} 的谱面 ({len(results)} 个)："]
+    lines.extend(f"  {row}" for _, row in results[:30])
+    if len(results) > 30:
+        lines.append(f"  ...还有 {len(results) - 30} 个")
+    yield plain_result(event, "\n".join(lines))
+
+
+async def chu_search_bpm_handler(
+    event: AstrMessageEvent,
+    data_mgr: ChuDataManager,
+    **_: Any,
+):
+    """CHUNITHM 按 BPM 或范围查歌。"""
+    args = event.get_message_str().strip().split(maxsplit=1)
+    if len(args) < 2:
+        yield plain_result(event, "用法：chubpm <BPM或范围，如 200 或 180-210>")
+        return
+    bounds = parse_range(args[1])
+    if bounds is None:
+        yield plain_result(event, "格式错误，请输入如 200 或 180-210")
+        return
+    low, high = bounds
+    results = [s for s in data_mgr.songs.values() if s.bpm and low <= float(s.bpm) <= high]
+    results.sort(key=lambda s: (s.bpm, s.id))
+    if not results:
+        yield plain_result(event, f"未找到 BPM 在 {low}-{high} 范围内的 CHUNITHM 歌曲。")
+        return
+    lines = [f"CHUNITHM BPM {low}~{high} 的歌曲 ({len(results)} 首)："]
+    lines.extend(f"  {s.id}. {s.title} [BPM:{s.bpm}]" for s in results[:30])
+    if len(results) > 30:
+        lines.append(f"  ...还有 {len(results) - 30} 首")
+    yield plain_result(event, "\n".join(lines))
+
+
+async def chu_search_artist_handler(
+    event: AstrMessageEvent,
+    data_mgr: ChuDataManager,
+    **_: Any,
+):
+    """CHUNITHM 按曲师查歌。"""
+    args = event.get_message_str().strip().split(maxsplit=1)
+    if len(args) < 2:
+        yield plain_result(event, "用法：chuartist <曲师名>")
+        return
+    kw = args[1].strip().lower()
+    results = [s for s in data_mgr.songs.values() if kw in (s.artist or "").lower()]
+    if not results:
+        yield plain_result(event, f"未找到曲师包含「{kw}」的 CHUNITHM 歌曲。")
+        return
+    lines = [f"CHUNITHM 曲师包含「{kw}」的歌曲 ({len(results)} 首)："]
+    lines.extend(f"  {s.id}. {s.title} — {s.artist}" for s in results[:30])
+    if len(results) > 30:
+        lines.append(f"  ...还有 {len(results) - 30} 首")
+    yield plain_result(event, "\n".join(lines))
+
+
+async def chu_search_charter_handler(
+    event: AstrMessageEvent,
+    data_mgr: ChuDataManager,
+    **_: Any,
+):
+    """CHUNITHM 按谱师查歌。"""
+    args = event.get_message_str().strip().split(maxsplit=1)
+    if len(args) < 2:
+        yield plain_result(event, "用法：chucharter <谱师名>")
+        return
+    kw = args[1].strip().lower()
+    results: list[str] = []
+    for song in data_mgr.songs.values():
+        for d in song.difficulties:
+            designer = str(d.get("note_designer") or "")
+            if designer and kw in designer.lower():
+                idx = int(d.get("difficulty", 3))
+                label = CHU_DIFF_LABELS[idx] if 0 <= idx < len(CHU_DIFF_LABELS) else str(idx)
+                results.append(f"{song.id}. [{label}] {song.title} ({designer})")
+    if not results:
+        yield plain_result(event, f"未找到谱师包含「{kw}」的 CHUNITHM 谱面。")
+        return
+    lines = [f"CHUNITHM 谱师包含「{kw}」的谱面 ({len(results)} 个)："]
+    lines.extend(f"  {row}" for row in results[:30])
+    if len(results) > 30:
+        lines.append(f"  ...还有 {len(results) - 30} 个")
+    yield plain_result(event, "\n".join(lines))

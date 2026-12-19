@@ -19,7 +19,17 @@ from .commands.alias import (
     alias_status_handler,
     update_alias_handler,
 )
-from .commands.chu_score import chu_b30_handler, chu_id_handler, chu_minfo_handler, chu_search_handler
+from .commands.chu_score import (
+    chu_b30_handler,
+    chu_id_handler,
+    chu_minfo_handler,
+    chu_score_line_handler,
+    chu_search_artist_handler,
+    chu_search_base_handler,
+    chu_search_bpm_handler,
+    chu_search_charter_handler,
+    chu_search_handler,
+)
 from .commands.help import admin_help_handler, help_handler
 from .commands.mai_guess import mai_guess_music_handler, mai_guess_pic_handler, mai_reset_guess_handler
 from .commands.mai_score import (
@@ -354,7 +364,9 @@ class MaiChuPlugin(Star):
         if err := self._ready_error("maimai"):
             yield self._message(err)
             return
-        async for r in mai_ginfo_handler(event, self.rt.api, self.rt.music_data):
+        async for r in mai_ginfo_handler(
+            event, self.rt.api, self.rt.music_data, **self._card_options("maimai")
+        ):
             yield r
 
     @command("mailine")
@@ -466,6 +478,61 @@ class MaiChuPlugin(Star):
         async for r in chu_id_handler(event, self.rt.chu_data, **self._card_options("chunithm")):
             yield r
 
+    @command("chuline", alias={"中二分数线"})
+    async def _chu_scoreline(self, event: AstrMessageEvent):
+        """计算中二节奏目标分数容错分数线。"""
+        if self.rt.is_group_disabled(event):
+            return
+        if err := self._ready_error("chunithm"):
+            yield self._message(err)
+            return
+        async for r in chu_score_line_handler(event, self.rt.chu_data):
+            yield r
+
+    @command("chubase", alias={"中二定数查歌"})
+    async def _chu_base(self, event: AstrMessageEvent):
+        """按定数或范围搜索中二节奏谱面。"""
+        if self.rt.is_group_disabled(event):
+            return
+        if err := self._ready_error("chunithm"):
+            yield self._message(err)
+            return
+        async for r in chu_search_base_handler(event, self.rt.chu_data):
+            yield r
+
+    @command("chubpm", alias={"中二bpm查歌"})
+    async def _chu_bpm(self, event: AstrMessageEvent):
+        """按 BPM 或范围搜索中二节奏歌曲。"""
+        if self.rt.is_group_disabled(event):
+            return
+        if err := self._ready_error("chunithm"):
+            yield self._message(err)
+            return
+        async for r in chu_search_bpm_handler(event, self.rt.chu_data):
+            yield r
+
+    @command("chuartist", alias={"中二曲师查歌"})
+    async def _chu_artist(self, event: AstrMessageEvent):
+        """按曲师名称搜索中二节奏歌曲。"""
+        if self.rt.is_group_disabled(event):
+            return
+        if err := self._ready_error("chunithm"):
+            yield self._message(err)
+            return
+        async for r in chu_search_artist_handler(event, self.rt.chu_data):
+            yield r
+
+    @command("chucharter", alias={"中二谱师查歌"})
+    async def _chu_charter(self, event: AstrMessageEvent):
+        """按谱师名称搜索中二节奏谱面。"""
+        if self.rt.is_group_disabled(event):
+            return
+        if err := self._ready_error("chunithm"):
+            yield self._message(err)
+            return
+        async for r in chu_search_charter_handler(event, self.rt.chu_data):
+            yield r
+
     # ================================================================
     # 无前缀通用路由命令
     # ================================================================
@@ -497,19 +564,23 @@ class MaiChuPlugin(Star):
         if err := self._ready_error("maimai"):
             yield self._message(err)
             return
-        async for r in mai_ginfo_handler(event, self.rt.api, self.rt.music_data):
+        async for r in mai_ginfo_handler(
+            event, self.rt.api, self.rt.music_data, **self._card_options("maimai")
+        ):
             yield r
 
     @command("分数线")
     async def _scoreline(self, event: AstrMessageEvent):
-        """计算舞萌 DX 达成率容错分数线。"""
+        """计算当前默认游戏的达成率/分数容错线。"""
         if self.rt.is_group_disabled(event):
             return
-        if self.rt.resolve_game(event) == "chunithm":
-            yield self._message("CHUNITHM 暂不支持分数线。")
-            return
-        if err := self._ready_error("maimai"):
+        game = self.rt.resolve_game(event)
+        if err := self._ready_error(game):
             yield self._message(err)
+            return
+        if game == "chunithm":
+            async for r in chu_score_line_handler(event, self.rt.chu_data):
+                yield r
             return
         async for r in mai_score_line_handler(event, self.rt.music_data):
             yield r

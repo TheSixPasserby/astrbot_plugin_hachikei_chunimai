@@ -245,9 +245,12 @@ async def mai_plate_progress_handler(
     qq: int | None = None,
     token: str | None = None,
     cover_cache=None,
+    prober: str = "divingfish",
+    lxns: LxnsAPI | None = None,
+    lxns_token: str = "",
     **_: Any,
 ):
-    """版牌进度（已绑水鱼 Token 时优先调用现代 GET /player/records?plate=...）。"""
+    """版牌进度（支持水鱼与落雪双查分器，有封面缓存时渲染带官方牌子实图的进度卡）。"""
     try:
         text = event.get_message_str().strip()
         m = _PLATE_RE.match(text)
@@ -264,7 +267,55 @@ async def mai_plate_progress_handler(
             yield plain_result(event, "未识别的版本。")
             return
 
-        if token and not username:
+        player_label = username or ""
+        if prober == "lxns" and lxns is not None and not username:
+            player, fc, use_oauth = await resolve_lxns_player(
+                lxns, "maimai", lxns_token=lxns_token, qq=qq
+            )
+            if not player or not fc:
+                yield plain_result(event, "未找到落雪玩家记录，请先绑定 QQ 或授权落雪。")
+                return
+            player_label = str(player.get("name") or "")
+            raw_scores = (
+                await lxns.oauth_get_scores(lxns_token, "maimai")
+                if use_oauth
+                else await lxns.mai_scores(fc)
+            )
+            score_map = {}
+            for s in raw_scores or []:
+                u = from_lxns_maimai(s)
+                score_map[(int(u.music_id), int(u.level_index))] = u
+            include_remaster = version_char in ("舞", "霸")
+            ver_set = set(versions)
+            records = []
+            for music in data_mgr.music_list:
+                mid = int(music.id)
+                if mid >= 100000:
+                    continue
+                if music.basic_info.version not in ver_set:
+                    continue
+                max_diff = len(music.level) if include_remaster else min(4, len(music.level))
+                for idx in range(max_diff):
+                    hit = score_map.get((mid, idx))
+                    if hit is not None:
+                        records.append(type("_Rec", (), {
+                            "song_id": mid,
+                            "title": music.title,
+                            "level_index": idx,
+                            "achievements": hit.achievements or 0.0,
+                            "fc": hit.fc or "",
+                            "fs": hit.fs or "",
+                        })())
+                    else:
+                        records.append(type("_Rec", (), {
+                            "song_id": mid,
+                            "title": music.title,
+                            "level_index": idx,
+                            "achievements": 0.0,
+                            "fc": "",
+                            "fs": "",
+                        })())
+        elif token and not username:
             plate_name = ("丸" if version_char in ("环", "圆") else version_char) + rank_char
             records = await api.query_player_records(import_token=token, plate=plate_name)
         else:
@@ -294,7 +345,7 @@ async def mai_plate_progress_handler(
                 pic = await render_image_async(
                     render_plate_progress_card, name, pid, plate, total_songs=len(songs),
                     diff_stats=stats if counts[4] else stats[:4], remaining_examples=remaining,
-                    player_name=username or "", label="版牌进度",
+                    player_name=player_label, label="版牌进度",
                 )
                 if pic:
                     yield image_result(event, pic)
@@ -322,9 +373,12 @@ async def mai_level_progress_handler(
     data_mgr: MusicDataManager,
     qq: int | None = None,
     token: str | None = None,
+    prober: str = "divingfish",
+    lxns: LxnsAPI | None = None,
+    lxns_token: str = "",
     **_: Any,
 ):
-    """等级进度。"""
+    """等级进度（支持水鱼与落雪双查分器）。"""
     try:
         text = event.get_message_str().strip()
         m = _LEVEL_PROG_RE.match(text)
@@ -338,7 +392,28 @@ async def mai_level_progress_handler(
         username = m.group(5)
 
         threshold = _rank_threshold(rank_str) if rank_str else None
-        if token and not username:
+        if prober == "lxns" and lxns is not None and not username:
+            player, fc, use_oauth = await resolve_lxns_player(
+                lxns, "maimai", lxns_token=lxns_token, qq=qq
+            )
+            if not player or not fc:
+                yield plain_result(event, "未找到落雪玩家记录，请先绑定 QQ 或授权落雪。")
+                return
+            raw_scores = (
+                await lxns.oauth_get_scores(lxns_token, "maimai")
+                if use_oauth
+                else await lxns.mai_scores(fc)
+            )
+            all_charts = [
+                type("_Chart", (), {
+                    "song_id": int(u.music_id),
+                    "level_index": int(u.level_index),
+                    "achievements": float(u.achievements or 0.0),
+                })()
+                for s in (raw_scores or [])
+                for u in (from_lxns_maimai(s),)
+            ]
+        elif token and not username:
             all_charts = await api.query_player_records(import_token=token)
         elif username:
             user_info = await api.query_user_b50(username=username)

@@ -18,6 +18,7 @@ from astrbot_plugin_hachikei_chunimai.render.ds_history import render_ds_history
 
 
 from astrbot_plugin_hachikei_chunimai.data.unified import UnifiedScore
+from astrbot_plugin_hachikei_chunimai.render.ginfo import GinfoCardData, render_ginfo_card
 from astrbot_plugin_hachikei_chunimai.render.song_card import SongCardData, SongCardDifficulty, render_song_card
 
 
@@ -118,6 +119,16 @@ def main():
     render_rating_trend("Hachikei", "maimai", points, subtitle="底分趋势  ·  06/01 — 06/18").save(
         "/tmp/trend_preview.png"
     )
+    render_ginfo_card(
+        GinfoCardData(
+            song_id="834", title="PANDORA PARADOXXX", artist="削除", chart_type="SD",
+            diff_index=3, level_label="14+", ds=14.9, fit_diff=14.96, jp_ds=15.0,
+            charter="譜面-100号", play_count=48219, avg_ach=98.45, avg_dx=2610.5, std_dev=2.14,
+            rank_dist=[("SSS+", 14.2), ("SSS", 21.5), ("SS+", 18.8), ("SS", 15.3), ("S+", 11.4), ("S", 8.2), ("AAA", 5.1), ("AA", 2.9), ("A", 1.5), ("≤BBB", 1.1)],
+            fc_dist=[("FC", 11.8), ("FC+", 6.4), ("AP", 3.2), ("AP+", 1.1)],
+        ),
+        _mock_cover((145, 76, 224), (24, 58, 128)),
+    ).save("/tmp/ginfo_preview.png")
 
 
 if __name__ == "__main__":

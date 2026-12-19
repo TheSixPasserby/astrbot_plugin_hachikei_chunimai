@@ -9,7 +9,7 @@ from ..core.event import group_id, is_group_message, is_self_message
 from .arcade import ArcadeService
 from .mai_letter import LetterGameService
 from .alias import alias_query_handler
-from .chu_score import chu_alias_query_handler, chu_search_alias_handler
+from .chu_score import chu_alias_query_handler, chu_score_line_handler, chu_search_alias_handler
 from . import prober_ext as extra
 from ..data.filters import parse_mai_filter, parse_chu_filter
 from .fun import _RANDOM_RE, chu_what_handler, daily_fortune_handler, mai_what_handler, random_song_handler
@@ -110,17 +110,26 @@ class NlpService:
                 return
 
             if text.endswith("进度") and (_PLATE_RE.fullmatch(text) or _LEVEL_PROG_RE.fullmatch(text)):
-                qq = self.rt.get_qq(event)
-                df_token = self.rt.get_df_token(event)
+                prober = self.rt.get_prober(event, "maimai") if hasattr(self.rt, "get_prober") else "divingfish"
+                if hasattr(self.rt, "resolve_credentials"):
+                    creds = await self.rt.resolve_credentials(event)
+                    qq, df_token, lxns_token = creds.qq, creds.df_token, creds.lxns_token
+                else:
+                    qq = self.rt.get_qq(event)
+                    df_token = self.rt.get_df_token(event)
+                    lxns_token = ""
+                lxns = getattr(self.rt, "lxns", None)
                 if text[:1].isdigit():
                     async for r in mai_level_progress_handler(
-                        event, self.rt.api, self.rt.music_data, qq=qq, token=df_token
+                        event, self.rt.api, self.rt.music_data,
+                        qq=qq, token=df_token, prober=prober, lxns=lxns, lxns_token=lxns_token,
                     ):
                         yield r
                 else:
                     async for r in mai_plate_progress_handler(
-                        event, self.rt.api, self.rt.music_data, qq=qq, token=df_token,
-                        cover_cache=self.rt.mai_covers,
+                        event, self.rt.api, self.rt.music_data,
+                        qq=qq, token=df_token, cover_cache=getattr(self.rt, "mai_covers", None),
+                        prober=prober, lxns=lxns, lxns_token=lxns_token,
                     ):
                         yield r
                 return
@@ -140,6 +149,11 @@ class NlpService:
                 ):
                     yield r
                 return
+
+        if game == "chunithm" and text.startswith("分数线"):
+            async for r in chu_score_line_handler(event, self.rt.chu_data):
+                yield r
+            return
 
         # 整条消息必须完全解析，避免聊天片段或已有的显式指令被再次消费。
         if text.startswith("/") or text.isdigit() or len(text) > 160:
