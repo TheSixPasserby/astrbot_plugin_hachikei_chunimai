@@ -393,6 +393,22 @@ class MaiChuPlugin(Star):
         async for r in self._route_b50(event, "chunithm", chu_o30=True):
             yield r
 
+    @command("推分规划", alias={"规划推分", "推分路线", "maiplan"})
+    async def _mai_plan(self, event: AstrMessageEvent):
+        """按目标 Rating 规划舞萌 DX 推分路线。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.rating_plan_handler(event, self.rt, game="maimai"):
+            yield result
+
+    @command("中二推分规划", alias={"中二规划推分", "中二推分路线", "chuplan"})
+    async def _chu_plan(self, event: AstrMessageEvent):
+        """按目标 Rating 规划中二节奏 O30 或 B50 推分路线。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.rating_plan_handler(event, self.rt, game="chunithm"):
+            yield result
+
     @command("churise", alias={"中二推分"})
     async def _chu_rise(self, event: AstrMessageEvent):
         """按等级查看中二节奏推分建议。"""

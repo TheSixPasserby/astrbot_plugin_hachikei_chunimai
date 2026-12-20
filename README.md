@@ -172,6 +172,8 @@
 | `maitable 日服 14+` / `中二定数表 日服 14+` | `日服14+定数表`、`中二日服14+定数表`，也可用 `jp` | 每页最多 240 张，翻页示例 `chutable jp 14+ 2` |
 | `更新定数历史` | 管理员 | 从 [maimaiinfo](https://github.com/Dale2003/maimaiinfo) 和 [otoge-db](https://github.com/zvuc/otoge-db) 更新本地快照，失败时保留原数据 |
 | `maitable` / `chutable` | `<条件>定数表`, `舞萌定数表`, `中二定数表` | 生成高清曲绘定数表图片（支持等级与任意随心配条件，失败回退 Markdown） |
+| `推分规划` | `规划推分` / `推分路线` / `maiplan` | `推分规划 15500` 或 `我要上15500`，按 B35 + B15 规划。默认参考拟合定数，可追加 `不看拟合` 或 `原定数` |
+| `中二推分规划` | `中二规划推分` / `中二推分路线` / `chuplan` | `中二推分规划 16.50` 默认按 O30 规划，`中二我要上16.50 b50` 按旧 30 + 新 20 规划 |
 | `mairise` | `推分` | `mairise [目标或难度]`（也支持 `我要在...`）— 生成舞萌 DX 推分建议 |
 | `dan` / `randomdan` | `段位表`, `随机段位` | 查询舞萌 DX 段位课题与血条规则 / 随机抽取四曲模拟段位挑战 |
 | `maiguess` / `maiguesspic` / `maiguessreset` | `猜歌`, `猜曲绘`, `重置猜歌` | 群聊文字猜歌、曲绘裁切猜歌与重置 |
@@ -234,7 +236,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 ├── README.md                 # 用户手册、配置说明与命令总览
 ├── CHANGELOG.md              # 版本变更日志
 ├── __init__.py               # 为 PluginRuntime 注入服务工厂
-├── main.py                   # 插件薄入口（@register、生命周期、109 个 @command 委托路由）
+├── main.py                   # 插件薄入口（@register、生命周期、111 个 @command 委托路由）
 ├── metadata.yaml             # AstrBot 插件元数据（v0.5.2）
 ├── _conf_schema.json         # 插件配置 Schema（19 项配置）
 ├── requirements.txt          # 运行依赖（含 maimai-py==1.6.0）
@@ -290,7 +292,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── ARCHITECTURE.md
 │   ├── API_AND_INTEGRATIONS.md
 │   └── DEVELOPMENT.md
-├── tests/                    # 45 个测试文件（499 项测试）与共享夹具
+├── tests/                    # 47 个测试文件（544 项测试）与共享夹具
 └── tools/                    # 离线渲染预览脚本（preview_b50/b30/extra/help/render）
 ```
 

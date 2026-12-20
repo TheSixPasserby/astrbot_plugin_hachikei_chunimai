@@ -38,6 +38,7 @@ from ..data.unified import (
     bump_chu_ideal_score,
     chu_rank_label,
 )
+from ..data.rating_planner import format_rating_plan, plan_chu_rating, plan_mai_rating
 from ..data.plates import resolve_mai_plate_id, resolve_chu_trophy_banner
 from ..render.plate_preview import render_avatar_gallery, render_plate_card, render_plate_gallery
 from ..core.utils import DIFF_INDEX_TO_LABEL
@@ -155,6 +156,53 @@ async def _player(rt, event, game, allow_partial=False):
         name = "落雪" if p.prober == "lxns" else "水鱼"
         raise QueryError(f"仅取得最佳成绩，无法核对全量成绩，请绑定{name}并检查授权。")
     return p
+
+
+def _mai_plan_candidates(mgr):
+    return [
+        UnifiedScore(int(m.id), m.title, i, ds=ds, type=m.type,
+                     fit_diff=fitted_ds(m, i), is_new=m.basic_info.is_new)
+        for m in mgr.music_list if int(m.id) < 100000
+        for i, ds in enumerate(m.ds[:5])
+    ]
+
+
+def _chu_plan_candidates(mgr):
+    return [
+        UnifiedScore(m.id, m.title, d["difficulty"], ds=d.get("level_value"),
+                     is_new=chu_version(d.get("version") or m.version) == CHU_VERSIONS[-1])
+        for m in mgr.songs.values() if not m.disabled
+        for d in m.difficulties if 0 <= d["difficulty"] < 5
+    ]
+
+
+@guarded
+async def rating_plan_handler(event, rt, arg=None, *, game="maimai"):
+    text = _arg(event, arg).strip()
+    if game == CHU:
+        match = re.fullmatch(r"([0-9]{1,2}(?:\.[0-9]+)?)(?:\s+(o30|b50))?", text, re.I)
+        if not match or float(match[1]) <= 0:
+            raise QueryError("用法：中二推分规划 17.00 [o30|b50]")
+        p = await _player(rt, event, CHU, allow_partial=True)
+        plan = await asyncio.to_thread(
+            plan_chu_rating, p.scores, float(match[1]), mode=(match[2] or "o30").lower(),
+            candidates=_chu_plan_candidates(rt.chu_data),
+        )
+    else:
+        match = re.fullmatch(r"([0-9]{1,5})(?:\s*(不看拟合|原定数))?", text)
+        if not match or int(match[1]) <= 0:
+            raise QueryError("用法：推分规划 16000 [不看拟合|原定数]")
+        p = await _player(rt, event, MAI, allow_partial=True)
+        b35, b15 = [], []
+        for s in p.scores:
+            if s.music_id < 100000:
+                is_new = s.is_new or (s.music_id, s.level_index) in p.b15_keys
+                (b15 if is_new else b35).append(s)
+        plan = await asyncio.to_thread(
+            plan_mai_rating, b35, b15, int(match[1]), candidates=_mai_plan_candidates(rt.music_data),
+            use_fit_diff=match[2] is None,
+        )
+    yield plain_result(event, format_rating_plan(plan))
 
 
 def chu_rise_suggestion(score: UnifiedScore, level: str | None = None):

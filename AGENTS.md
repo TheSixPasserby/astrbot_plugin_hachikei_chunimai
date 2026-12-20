@@ -48,7 +48,7 @@
 
 | 领域 / 需求 | 目标文件 | 核心类 / 入口函数 |
 |---|---|---|
-| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 109 个 `@command` + `_on_message`） |
+| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 111 个 `@command` + `_on_message`） |
 | 全局运行时 / 凭据解析 | [core/context.py](core/context.py) | `PluginRuntime`, `UserCredentials`, `BIND_HINT` |
 | 用户、群与机厅存储（JSON 原子写） | [core/storage.py](core/storage.py) | `UserStore`, `GroupConfigStore`, `ArcadeStore`, `atomic_write_json` |
 | 跨平台事件与结果构建 | [core/event.py](core/event.py) | `user_key`, `group_id`, `plain_result`, `markdown_result`, `image_result` |
@@ -103,7 +103,7 @@
 ## 5. 标准验证命令
 
 ```bash
-# 当前含 45 个测试文件、499 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
+# 当前含 47 个测试文件、544 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
 # 1. 全量单元测试（本地无 maimai-py 时 test_qr_sync_migration.py 会自动 skip）
 python -m pytest tests -v
 
