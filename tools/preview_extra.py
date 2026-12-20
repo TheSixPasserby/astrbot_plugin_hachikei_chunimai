@@ -13,7 +13,8 @@ from astrbot_plugin_hachikei_chunimai.render.plate_preview import render_plate_c
 
 
 from astrbot_plugin_hachikei_chunimai.data.ds_history import DSHistoryManager
-from astrbot_plugin_hachikei_chunimai.commands.prober_ext import history_card_data, rating_plan_card_data
+from astrbot_plugin_hachikei_chunimai.commands.prober_ext import history_card_data, rating_plan_card_data, rating_table_data
+from astrbot_plugin_hachikei_chunimai.render.rating_table import render_rating_table_card
 from astrbot_plugin_hachikei_chunimai.data.rating_planner import plan_mai_rating, plan_chu_rating
 from astrbot_plugin_hachikei_chunimai.data.player_stats import compute_player_stats
 from astrbot_plugin_hachikei_chunimai.render.profile_card import ProfileCardData, render_profile_card
@@ -28,6 +29,13 @@ from astrbot_plugin_hachikei_chunimai.render.song_card import SongCardData, Song
 
 
 def main():
+    for game, tag, bounds, floors in (
+        ("maimai", "mai", (135, 149), {"b35": 309, "b15": 296}),
+        ("chunithm", "chu", (135, 150), {"o30": 16.20}),
+    ):
+        matrix = rating_table_data(game, bounds, floors)
+        render_rating_table_card(matrix).save(f"/tmp/rating_table_{tag}_preview.png")
+
     # 离线曲库元数据仅用于预览。定数由随包历史快照展开。
     samples = [
         ("maimai", "8", "mai", "Kai/クラシック「G線上のアリア」", "maimai", "150"),

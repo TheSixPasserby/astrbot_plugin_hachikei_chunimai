@@ -393,12 +393,28 @@ class MaiChuPlugin(Star):
         async for r in self._route_b50(event, "chunithm", chu_o30=True):
             yield r
 
+    @command("ra表", alias={"rating表", "定数分数表", "mairatable"})
+    async def _mai_rating_table(self, event: AstrMessageEvent):
+        """查询舞萌 DX定数与评级对应的单曲 Rating。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.rating_table_handler(event, self.rt, game="maimai"):
+            yield result
+
     @command("推分规划", alias={"规划推分", "推分路线", "maiplan"})
     async def _mai_plan(self, event: AstrMessageEvent):
         """按目标 Rating 规划舞萌 DX 推分路线。"""
         if self.rt.is_group_disabled(event):
             return
         async for result in extra.rating_plan_handler(event, self.rt, game="maimai"):
+            yield result
+
+    @command("中二ra表", alias={"中二rating表", "中二定数分数表", "churatable"})
+    async def _chu_rating_table(self, event: AstrMessageEvent):
+        """查询中二节奏定数与评级对应的单曲 Rating。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.rating_table_handler(event, self.rt, game="chunithm"):
             yield result
 
     @command("中二推分规划", alias={"中二规划推分", "中二推分路线", "chuplan"})

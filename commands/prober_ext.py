@@ -40,6 +40,9 @@ from ..data.unified import (
 )
 from ..data.chu_op import analyze_chu_op, format_chu_op_summary
 from ..data.player_stats import compute_player_stats, format_player_stats
+from ..render.rating_table import (
+    RatingMatrixCell, RatingMatrixRow, RatingMatrixData, render_rating_table_card,
+)
 from ..render.profile_card import ProfileCardData, render_profile_card
 from ..render.rating_plan import RatingPlanCardData, RatingPlanCardStep, render_rating_plan_card
 from ..data.rating_planner import format_rating_plan, plan_chu_rating, plan_mai_rating
@@ -184,6 +187,121 @@ def _split_text_flag(text):
     text = text.strip()
     match = re.search(r"(?:文字|纯文本|text)$", text, re.I)
     return (text[:match.start()].rstrip(), True) if match else (text, False)
+
+
+def _rating_range(text, game):
+    """用十分位整数表示闭区间，避免逐次累加的浮点误差。"""
+    chu = game == CHU
+    cap = 157 if chu else 155
+    if not text:
+        return 135, 150 if chu else 149
+    level = re.fullmatch(r"([1-9]|1[0-5])(\+?)", text)
+    if level:
+        base = int(level[1]) * 10
+        split = 5 if chu else 6
+        if level[2]:
+            if base + split <= cap:
+                return base + split, min(base + 9, cap)
+        else:
+            return base, base if not chu and base == 150 else base + split - 1
+    number = r"[0-9]{1,2}(?:\.[0-9])?"
+    match = re.fullmatch(rf"({number})(?:(?:\s*[-~～]\s*|\s+)({number}))?", text)
+    if match:
+        lo = round(float(match[1]) * 10)
+        if match[2]:
+            hi = round(float(match[2]) * 10)
+            if 10 <= lo <= hi <= cap:
+                return lo, min(hi, lo + 15)
+        elif 10 <= lo <= cap and "." in text:
+            return max(10, lo - 5), min(cap, lo + 5)
+    cmd = "中二ra表" if chu else "ra表"
+    raise QueryError(f"用法：{cmd} [14、14+、13.8 或 13.6-14.5] [文字]（定数 1.0～{cap/10:.1f}）")
+
+
+async def _rating_floors(rt, event, game):
+    try:
+        creds = await rt.resolve_credentials(event)
+        if not creds.has_any:
+            return {}
+        player = await _player(rt, event, game, allow_partial=game == MAI)
+        if game == CHU:
+            best, _ = rank_chu_o30(player.scores, rt.chu_data.songs)
+            return {"o30": best[29].rating} if len(best) >= 30 else {}
+
+        pools = {"b35": {}, "b15": {}}
+        for score in player.scores:
+            if score.music_id >= 100000 or score.rating <= 0:
+                continue
+            key = score.music_id, score.level_index
+            pool = pools["b15" if score.is_new or key in player.b15_keys else "b35"]
+            pool[key] = max(pool.get(key, 0), score.rating)
+        return {
+            key: int(sorted(pools[key].values(), reverse=True)[size - 1])
+            for key, size in (("b35", 35), ("b15", 15)) if len(pools[key]) >= size
+        }
+    except Exception:
+        # 地板仅用于辅助标色，查分器不可用时仍可离线查询。
+        return {}
+
+
+def rating_table_data(game, bounds, floors):
+    lo, hi = bounds
+    chu = game == CHU
+    if chu:
+        thresholds = (975_000, 990_000, 1_000_000, 1_005_000, 1_007_500, 1_009_000)
+        subheaders = ("975k", "990k", "1,000k", "1,005k", "1,007.5k", "1,009k")
+    else:
+        thresholds = (97.0, 98.0, 99.0, 99.5, 100.0, 100.5)
+        subheaders = tuple(f"{ach:.1f}%" for ach in thresholds)
+
+    rows = []
+    for tick in range(lo, hi + 1):
+        ds = tick / 10
+        cells = []
+        for target in thresholds:
+            value = chu_rating(ds, target) if chu else MusicDataManager.compute_ra(ds, target)
+            hits = [key for key, floor in floors.items() if value > floor]
+            highlight = "both" if len(hits) == 2 else hits[0] if hits else ""
+            cells.append(RatingMatrixCell(f"{value:.2f}" if chu else str(value), highlight))
+        rows.append(RatingMatrixRow(f"{ds:.1f}", tuple(cells)))
+
+    subtitle = " · ".join(f"{key.upper()} 地板 {value:.2f}" if chu else f"{key.upper()} 地板 {value}"
+                          for key, value in floors.items())
+    legend = [(key, f"可进 {key.upper()}") for key in floors]
+    if len(floors) == 2:
+        legend.append(("both", "两池均可进"))
+    cmd = "中二ra表" if chu else "ra表"
+    return RatingMatrixData(
+        game, f"定数 Rating 速查表 · {lo/10:.1f} ~ {hi/10:.1f}",
+        subtitle or f"输入 {cmd} <等级/区间> 查询任意定数段",
+        ("S", "S+", "SS", "SS+", "SSS", "SSS+"), subheaders, tuple(rows), tuple(legend),
+    )
+
+
+def _rating_table_text(data):
+    def line(ds, values):
+        return f"{ds:>4}" + "".join(f"{value:>9}" for value in values)
+
+    lines = [data.title, data.subtitle, line("DS", data.grade_headers), line("", data.grade_subheaders)]
+    marks = {"": "", "b35": "*", "b15": "+", "both": "#", "o30": "*"}
+    for row in data.rows:
+        lines.append(line(row.ds_label, (c.value_text + marks[c.highlight] for c in row.cells)))
+    if data.legend:
+        lines.append(" · ".join(f"{marks[key]} {caption}" for key, caption in data.legend))
+    return "\n".join(lines)
+
+
+@guarded
+async def rating_table_handler(event, rt, arg=None, *, game=MAI):
+    text, text_only = _split_text_flag(_arg(event, arg))
+    bounds = _rating_range(text, game)
+    data = rating_table_data(game, bounds, await _rating_floors(rt, event, game))
+    if not text_only:
+        pic = await render_image_async(render_rating_table_card, data, label="定数速查表")
+        if pic:
+            yield image_result(event, pic)
+            return
+    yield plain_result(event, _rating_table_text(data))
 
 
 @guarded
