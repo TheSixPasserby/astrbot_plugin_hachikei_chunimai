@@ -88,7 +88,7 @@ def test_poster_bounds(game, monkeypatch):
         return text
 
     monkeypatch.setattr(poster, "truncate_text", check)
-    img = poster.render_help(HELP_SECTIONS, game, "maimai")
+    img = poster.render_help(HELP_SECTIONS, game)
     assert img.width == 1360
     assert {c["cmd"] for section in HELP_SECTIONS.values() for c in section["commands"]} <= seen
 

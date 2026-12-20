@@ -67,6 +67,8 @@
 
 显式好友码优先于本人 OAuth。指定好友码时只使用开发者查询。
 - 两款游戏的 `/{game}/song/list` 优先传 `all=true`，包含历史删除曲与未上线曲，失败后无参重试。不要同时传 `version`。
+- `b50` 固定查询舞萌，`b30` 与 `o30` 固定查询中二。`o30` 优先请求 `/user/chunithm/player/scores`（OAuth）或 `/chunithm/player/{fc}/scores`（好友码）。异常或空列表时请求同路径下的 `bests`，合并 `bests`、`new_bests` 和 `selections`。回退结果只覆盖接口返回的谱面。
+- O30 跨版本按谱面去重，按 Rating、分数降序取前 30，合计固定除以 30 并保留两位小数，无 R10。
 - `ap50` 请求 `/maimai/player/{fc}/bests/ap` 或 `/user/maimai/player/bests/ap`，复用 B50 图片与 Markdown 回退。
 - `r50` / `recent` 优先请求 `/user/{game}/player/recents`（OAuth），失败或开发者路径回退 `/{game}/player/{fc}/recents`。
 - 成绩上传历史与底分趋势使用 `/{game}/player/{fc}/score/history`、`/user/{game}/player/score/history` 或玩家趋势接口，缺失时基于全量成绩 `upload_time` 按日推演阶段峰值曲线；详见[舞萌文档](https://maimai.lxns.net/docs/api/maimai)与[中二文档](https://maimai.lxns.net/docs/api/chunithm)。

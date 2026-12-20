@@ -199,10 +199,9 @@ def test_refresh_cache(rt, tmp_path, monkeypatch):
     ]
 
 
-def test_default_game_and_chu_live(rt, monkeypatch):
+def test_explicit_chu_live(rt, monkeypatch):
     from astrbot_plugin_hachikei_chunimai.data.chu_data import ChuSong
 
-    rt.resolve_game = lambda _: CHU
     rt.chu_data.songs[2184] = ChuSong(
         {
             "id": 2184,
@@ -214,10 +213,10 @@ def test_default_game_and_chu_live(rt, monkeypatch):
     rt.chu_data.aliases[2184] = ["月神"]
     render = AsyncMock(return_value="IMAGE")
     monkeypatch.setattr(ext, "render_image_async", render)
-    assert run(NlpService(rt).handle(event("月神定数历史"))) == "IMAGE"
+    assert run(NlpService(rt).handle(event("中二月神定数历史"))) == "IMAGE"
     card = render.await_args.args[1]
     assert card.rows[3].values[-3:] == [15.3, 15.4, 15.4]
-    assert "Mate Plus" in run(NlpService(rt).handle(event("日服14+定数表")))
+    assert "Mate Plus" in run(NlpService(rt).handle(event("中二日服14+定数表")))
 
 
 def test_refresh_is_admin_only(rt):

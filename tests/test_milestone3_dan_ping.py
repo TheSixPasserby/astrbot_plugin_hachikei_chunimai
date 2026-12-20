@@ -71,7 +71,6 @@ def test_dan_course_handler_returns_hd_card_with_covers():
     rt = SimpleNamespace(
         music_data=SimpleNamespace(music_list=fake_music),
         mai_covers=SimpleNamespace(get_many=AsyncMock(return_value=[Image.new("RGBA", (100, 100), (80, 90, 180, 255))])),
-        resolve_game=lambda e: "maimai",
     )
     out = _collect(ext.dan_course_handler(_Ev("段位表 里皆传"), rt))
     assert len(out) == 1
@@ -88,7 +87,6 @@ def test_chu_jacket_handler(tmp_path):
     rt = SimpleNamespace(
         chu_data=chu_mgr,
         chu_covers=SimpleNamespace(get=AsyncMock(return_value=Image.new("RGB", (100, 100), (90, 40, 160)))),
-        resolve_game=lambda e: "chunithm",
     )
     out = _collect(ext.mai_jacket_handler(_Ev("中二封面 2184"), rt))
     assert len(out) == 2

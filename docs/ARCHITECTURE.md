@@ -15,7 +15,7 @@ main.py      (AstrBot 装饰器入口：@register、生命周期、109 个 @comm
    ▼
 commands/    (命令业务服务、参数解析、扩展查分、开字母、排卡、自然语言 NlpService、帮助数据源)
    │
-   ├──▶ render/   (Pillow + NumPy 官方高清游戏素材渲染：B50、B30、完成表/定数表、趋势图、双栏帮助海报)
+   ├──▶ render/   (Pillow + NumPy 官方高清游戏素材渲染：B50、B30、O30、完成表/定数表、趋势图、双栏帮助海报)
    │
    ▼
 data/        (领域数据模型、通用随心配筛选引擎与缓存索引：UnifiedScore、filters、MusicDataManager、ChuDataManager)
@@ -93,7 +93,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `render/badges.py` | `make_gradient_rect`, `render_rating_plate`, `render_course_badge`, `render_chart_type_pill`, `render_rank_badge`, `render_fc_badge`, `render_fs_badge`, `render_dx_stars`, `render_chu_*` | `3x` 超采样 `LANCZOS` 抗锯齿徽章绘制与缺失官方素材时的优雅回退 |
 | `render/b50.py` | `render_b50`, `B50PlayerMeta` | 官方高清素材 1800px 5 列 B50/AP50/B40/R50 引擎（支持 PRiSM/CiRCLE/MAGiCAL 三主题、在线姓名框/背景框/头像与动态推分速查表） |
 | `render/board.py` | `render_score_board`, `BoardTheme`, `RightColumns` | 独立的通用条形分表引擎 |
-| `render/canvas.py` | `round_clip`, `draw_ambient_card_base`, `draw_footer_bar`, `place_sprite` | B50 / B30 / 完成表 / 趋势图 / 帮助图共享画布原语 |
+| `render/canvas.py` | `round_clip`, `draw_ambient_card_base`, `draw_footer_bar`, `place_sprite` | B50 / B30 / O30 / 完成表 / 趋势图 / 帮助图共享画布原语 |
 | `render/b30.py` | `render_b30`, `B30PlayerMeta` | 官方高清素材 CHUNITHM X-VERSE-X 5 列 B30 引擎（6 难度含 ULTIMA / WORLD'S END 底框、称号条与 Class Emblem） |
 | `render/completion.py` | `render_completion_table`, `CompletionItem` | 1560px 12 列高清曲绘完成表 / 未完成表 / 定数表三合一渲染器 |
 | `render/trend.py` | `render_rating_trend`, `TrendPoint` | 1280×680 底分趋势高清折线图（渐变面积、峰/底/最新气泡标注） |
@@ -108,7 +108,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `commands/plate_catalog.py`, `commands/collections.py` | `find_plates`, `find_collection` | 查询与设置共享公开目录缓存 |
 | `commands/song_card.py` | `build_card`, `song_picture`, `fitted_ds` | 组合谱面、日服定数与个人成绩 |
 | `commands/account.py` | `AccountService` | `绑定QQ` / `unbindqq` / `binddf` / `unbinddf` / `bindlxns` / `unbindlxns` / `account` / `设置头像/牌子/背景框/主题/查分器` |
-| `commands/admin.py` | `AdminService` | `更改游戏`、`switchprober`、`插件状态`、`gametoggle`、`maiguesstoggle`、`switchalias`、`maiupdate`、`qqpanel` |
+| `commands/admin.py` | `AdminService` | `switchprober`、`插件状态`、`gametoggle`、`maiguesstoggle`、`switchalias`、`maiupdate`、`qqpanel` |
 | `commands/sync.py` | `SyncService` | `syncdata` 2 分钟待机接收 `SGWCMAID` 二维码并调用 `QRSyncService` 同步 |
 | `commands/nlp.py` | `NlpService` | 统一管理无前缀自然语言路由（猜歌/开字母、机厅排卡、随心配/完成表/定数表/分数列表、分数计算、运势、别名等） |
 | `commands/score_common.py` | `resolve_lxns_player`, `fetch_mai_all_scores`, `fetch_chu_all_scores`, `prefetch_covers`, `render_image_async` | 落雪/水鱼全量成绩拉取、玩家在线素材拉取、封面并发预取与非阻塞线程池渲染包装 |
@@ -158,12 +158,13 @@ MaiChuPlugin.terminate()
 2. **`account.try_pending(event)`**：若用户正处于 5 分钟 `绑定水鱼` 等待态且发送的不是其它指令，捕获消息作为 `Import-Token` 校验并保存（KOOK 平台可选自动撤回）。
 3. **`sync.try_pending(event)`**：若用户处于 2 分钟 `同步数据` 等待态，提取 `SGWCMAID` 字符串并完成二维码上传。
 4. **`nlp.handle(event)`**：
-   - 若为舞萌模式且在群聊内，先调用 `mai_guess_solve_handler()`；**仅当猜中并产出回复时拦截退出**，未猜中继续走后续正则。
+   - 群聊内，先调用 `mai_guess_solve_handler()`；**仅当猜中并产出回复时拦截退出**，未猜中继续走后续正则。
    - 依次匹配分数计算、今日运势、`mai什么`、随机选歌、分数线、定数表、版牌/等级进度、推分建议、别名查询与别名反查。
 
-### 3.3 凭据与游戏解析优先级
+### 3.3 命令路由与凭据优先级
 
-- **查询游戏解析（`PluginRuntime.resolve_game`）**：`个人设置 (UserStore)` > `群默认 (GroupConfigStore)` > `"maimai"`。
+- `b50` 固定查舞萌，`b30`、`o30` 固定查中二。O30 将全版本成绩交给 `select_chu_o30`，按歌曲 ID 和难度去重，取 Rating 最高的 30 张谱面，仅渲染一个分区。
+- 别名查询优先匹配舞萌，零候选时再查中二。显式 `中二` 前缀直接查询中二曲库。
 - **QQ 号解析（`PluginRuntime.get_qq`）**：消息中的 `@提及 QQ` > `UserStore` 绑定 QQ。
 - **水鱼 B50 / minfo 凭据**：显式指定用户名（命令参数） > 群友 `@QQ` > 用户绑定 `Import-Token` > 用户绑定 `QQ` > 全局开发者 Token（兼容旧配置）。
 - **落雪 Token 刷新（`PluginRuntime.get_lxns_token`）**：使用 per-user `asyncio.Lock` 防并发重复刷新；若 `time.time() < expires_at - 60` 直接复用，否则用 `refresh_token` 换新并持久化新的 `expires_at`。
@@ -177,9 +178,8 @@ MaiChuPlugin.terminate()
 ```text
 <plugin_data>/
 ├── ds_history_cache/          # 管理员更新的同名定数快照，优先于内置 JSON
-├── users.json                 # 用户绑定与偏好：qq / game_mode / prefs（主题、头像/牌子/框 ID、个人数据源） / tokens
+├── users.json                 # 用户绑定与偏好：qq / prefs（主题、头像/牌子/框 ID、个人数据源） / tokens
 ├── prober.json                # 群与全局查分器配置
-├── game_mode.json             # 群默认游戏
 ├── disabled_groups.json       # 禁用群
 ├── disabled_guess.json        # 猜歌开关
 ├── disabled_alias_push.json   # 别名推送开关

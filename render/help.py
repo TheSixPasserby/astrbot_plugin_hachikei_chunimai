@@ -10,7 +10,7 @@ _ASSETS_DIR = ASSETS_DIR
 clear_cache = load_game_sprite.cache_clear
 
 
-def render_help(sections: dict, current_game: str = "maimai", group_game: str | None = None,
+def render_help(sections: dict, current_game: str = "maimai",
                 width: int = 1360) -> Image.Image:
     dark = current_game == "chunithm"
     w = 1360
@@ -60,14 +60,12 @@ def render_help(sections: dict, current_game: str = "maimai", group_game: str | 
 
     panel((32, 28, w-32, 264))
     label(66, 75, "maimai DX & CHUNITHM 综合助手", 42, ink, True)
-    for i, (title, game) in enumerate([("当前游戏", current_game), ("群默认", group_game)]):
-        if game:
-            x = 66 + 286*i
-            draw.rounded_rectangle((x, 110, x+270, 148), 19, fill=colors[i])
-            label(x+19, 129, title + "   " + ("maimai DX" if game == "maimai" else "CHUNITHM"),
-                  20, "#112042" if dark else "white", True)
+    for i, badge in enumerate(("舞萌 DX · b50", "中二节奏 · b30 / o30")):
+        x = 66 + 292*i
+        draw.rounded_rectangle((x, 110, x+276, 148), 19, fill=colors[i])
+        label(x+19, 129, badge, 20, "#112042" if dark else "white", True)
     for i, hint in enumerate(("首次使用请发送「绑定账号」查看绑定指引。",
-                              "发送「scorelist」查看筛选条件，试试「随心配 东方 14」。",
+                              "b50 固定查舞萌、b30/o30 固定查中二。",
                               "发送「同步数据 水鱼」或「同步数据 落雪」，再发送街机二维码。")):
         label(68, 176 + 29*i, f"0{i+1}", 18, cmd, True)
         label(112, 176 + 29*i, hint, 20, muted)

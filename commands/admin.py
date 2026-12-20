@@ -1,4 +1,4 @@
-"""管理命令：切换游戏/查分器/别名源、群功能开关、猜歌开关、数据更新、插件状态。"""
+"""管理命令：切换查分器/别名源、群功能开关、猜歌开关、数据更新、插件状态。"""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
     from ..core.context import PluginRuntime
 
-GAME_LABELS = {"maimai": "maimai DX", "chunithm": "CHUNITHM"}
-_GAME_ALIASES = {"舞萌": "maimai", "maimai": "maimai", "中二": "chunithm", "chunithm": "chunithm"}
 _PROBER_MAP = {"水鱼": "divingfish", "落雪": "lxns", "divingfish": "divingfish", "lxns": "lxns"}
 
 
@@ -39,40 +37,6 @@ class AdminService:
     def get_prober(self, event: AstrMessageEvent, game: str) -> str:
         """获取当前群指定游戏的查分器。"""
         return self.rt.get_prober(event, game)
-
-    async def switch_game(self, event: AstrMessageEvent):
-        """切换查询游戏。用法：更改游戏 舞萌/中二"""
-        args = event.get_message_str().strip().split()
-        if len(args) < 2:
-            yield self._message(event, "用法：更改游戏 舞萌/中二")
-            return
-
-        sub = args[1].lower()
-        if sub in ("group", "群"):
-            if not self.rt.is_admin(event):
-                yield self._message(event, "需要管理员权限。")
-                return
-            if len(args) < 3:
-                yield self._message(event, "用法: 更改游戏 群 舞萌/中二")
-                return
-            game = _GAME_ALIASES.get(args[2].lower())
-            if not game:
-                yield self._message(event, "无效游戏。可选: 舞萌、中二")
-                return
-            gid = self.rt.group_id(event)
-            if not gid:
-                yield self._message(event, "此命令只能在群聊中使用。")
-                return
-            await self.rt.group_store.set_group_game_mode(gid, game)
-            yield self._message(event, f"✅ 群默认查询游戏已设为 {GAME_LABELS.get(game, game)}。")
-            return
-
-        game = _GAME_ALIASES.get(sub)
-        if not game:
-            yield self._message(event, "无效游戏。可选: 舞萌、中二")
-            return
-        await self.rt.user_store.set_game_mode(self.rt.user_key(event), game)
-        yield self._message(event, f"✅ 个人查询游戏已设为 {GAME_LABELS.get(game, game)}。")
 
     async def switch_prober(self, event: AstrMessageEvent):
         """切换舞萌查分器。用法：更改查分器 水鱼/落雪"""

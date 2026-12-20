@@ -32,7 +32,7 @@ from astrbot_plugin_hachikei_chunimai.render.help import render_help  # noqa: E4
 
 def main() -> int:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("help_preview.png")
-    img = render_help(HELP_SECTIONS, current_game="maimai", group_game=None)
+    img = render_help(HELP_SECTIONS, current_game="maimai")
     img.convert("RGB").save(out)
     print(f"帮助图已生成：{out} ({img.width}x{img.height})")
     return 0

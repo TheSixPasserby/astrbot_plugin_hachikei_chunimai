@@ -1,29 +1,11 @@
 """commands.admin AdminService 测试。"""
 
-from astrbot_plugin_hachikei_chunimai.commands.admin import AdminService, _GAME_ALIASES, _PROBER_MAP
-
-
-class _UserStore:
-    def __init__(self):
-        self.mode = {}
-
-    async def set_game_mode(self, k, v):
-        self.mode[k] = v
-
-    def get_game_mode(self, k):
-        return self.mode.get(k, "")
+from astrbot_plugin_hachikei_chunimai.commands.admin import AdminService, _PROBER_MAP
 
 
 class _GroupStore:
     def __init__(self):
-        self.game = {}
         self.prober = {}
-
-    async def set_group_game_mode(self, k, v):
-        self.game[k] = v
-
-    def get_group_game_mode(self, k):
-        return self.game.get(k, "maimai")
 
     async def set_prober(self, game, prober, gid):
         self.prober[(game, gid)] = prober
@@ -50,7 +32,6 @@ class _ChuData:
 
 class _Runtime:
     def __init__(self):
-        self.user_store = _UserStore()
         self.group_store = _GroupStore()
         self.config = {}
         self.context = None
@@ -62,12 +43,6 @@ class _Runtime:
     def group_id(self, e): return "g1"
     def user_key(self, e): return "u1"
     def get_prober(self, e, game): return self.group_store.get_prober(game, self.group_id(e))
-
-
-def test_game_alias_map():
-    assert _GAME_ALIASES["舞萌"] == "maimai"
-    assert _GAME_ALIASES["中二"] == "chunithm"
-    assert _GAME_ALIASES["chunithm"] == "chunithm"
 
 
 def test_prober_map():

@@ -50,6 +50,7 @@ from ..render.trend import TrendPoint, render_rating_trend
 from ..render.b50 import render_b50
 from ..render.b30 import render_b30
 from ..render.image_utils import image_to_base64
+from .chu_score import rank_chu_o30
 from .score_common import (
     fetch_player_asset,
     fetch_mai_all_scores,
@@ -89,6 +90,15 @@ def _arg(event, arg=None):
         return arg
     parts = event.get_message_str().strip().split(maxsplit=1)
     return parts[1] if len(parts) == 2 else ""
+
+
+def _game_arg(text, game=None):
+    if game is None:
+        if text.startswith("中二"):
+            return CHU, text[2:].strip()
+        if text.lower().startswith("chu") and not text.lower().startswith("chunithm"):
+            return CHU, text[3:].strip()
+    return game or MAI, text
 
 
 def _query(text, game):
@@ -266,18 +276,16 @@ async def mai_b40_handler(event, rt):
 
 @guarded
 async def recent_50_handler(event, rt):
-    game = rt.resolve_game(event)
-    arg = _arg(event)
+    game, arg = _game_arg(_arg(event))
     if arg and not arg.isdigit():
-        raise QueryError("用法：r50 [数字好友码]")
+        raise QueryError("用法：r50 [中二] [数字好友码]")
     p = await lxns_bundle(rt, event, game, "recents", int(arg) if arg else None)
     yield await _cards(event, rt, p, game, [("最近游玩记录 Recent 50", p.scores[:50])], p.rating)
 
 
 @guarded
 async def song_50_handler(event, rt):
-    game = rt.resolve_game(event)
-    arg = _arg(event)
+    game, arg = _game_arg(_arg(event))
     colors = "绿黄红紫黑彩" if game == CHU else "绿黄红紫白"
     i = colors.index(arg[0]) if arg and arg[0] in colors else None
     name = arg if i is None else arg[1:].strip()
@@ -298,18 +306,23 @@ async def song_50_handler(event, rt):
 
 
 @guarded
-async def custom_best_handler(event, rt, arg=None, *, game=None, size=50):
-    game = game or rt.resolve_game(event)
-    q = _query(_arg(event, arg), game)
+async def custom_best_handler(event, rt, arg=None, *, game=None, size=50, overall=False):
+    game, text = _game_arg(_arg(event, arg), game)
+    q = _query(text, game)
     p = await _player(rt, event, game, size == 40)
-    sections = best_sections(p, _selected(rt, p, game, q), q, game, size)
+    selected = _selected(rt, p, game, q)
+    if overall:
+        rows, rating = rank_chu_o30((replace(s) for s in selected), rt.chu_data.songs)
+        yield await _cards(event, rt, p, game, [(f"O30 · {q.summary} Best 30", rows)], rating)
+        return
+    sections = best_sections(p, selected, q, game, size)
     yield await _cards(event, rt, p, game, sections)
 
 
 @guarded
 async def score_list_handler(event, rt, arg=None, *, game=None):
-    game = game or rt.resolve_game(event)
-    text, page = _page(_arg(event, arg))
+    game, text = _game_arg(_arg(event, arg), game)
+    text, page = _page(text)
     if not text:
         yield plain_result(event, filter_help_text(game))
         return
@@ -331,8 +344,7 @@ def history_card_data(history):
 
 @guarded
 async def ds_history_handler(event, rt, arg=None, *, game=None):
-    game = game or rt.resolve_game(event)
-    key = _arg(event, arg).strip()
+    game, key = _game_arg(_arg(event, arg).strip(), game)
     if not key:
         raise QueryError("用法：定数历史 <歌名/别名/ID> 或 中二定数历史 <关键词>")
     mgr, cache = _library(rt, game)
@@ -523,8 +535,7 @@ async def table_result(event, mgr, cache, game, text, mode="ds_table", player=No
 
 @guarded
 async def completion_table_handler(event, rt, arg=None, *, game=None, unfinished=False):
-    game = game or rt.resolve_game(event)
-    text = _arg(event, arg)
+    game, text = _game_arg(_arg(event, arg), game)
     if not text:
         hint = "中二称号完成表按版本或等级统计全曲达成进度，如 中二完成表 VERSE全SSS、14+AJ未完成表。\n" if game == CHU else ""
         yield plain_result(event, hint + filter_help_text(game))
@@ -583,7 +594,7 @@ def _reconstruct(scores, game):
 
 @guarded
 async def rating_trend_handler(event, rt):
-    game = {"中二": CHU, "舞萌": MAI, "": rt.resolve_game(event)}.get(_arg(event))
+    game = {"中二": CHU, "舞萌": MAI, "": MAI, "chu": CHU}.get(_arg(event))
     if not game:
         raise QueryError("用法：trend [舞萌|中二]")
     daily = {}
@@ -628,7 +639,7 @@ async def mai_jacket_handler(event, rt, *, game=None):
 
     cmd = event.get_message_str().strip().lstrip("/").partition(" ")[0].lower()
     if not game:
-        game = CHU if cmd in ("chujacket", "中二封面") else (MAI if cmd == "maijacket" else rt.resolve_game(event))
+        game = CHU if cmd in ("chujacket", "中二封面") else MAI
     arg = _arg(event)
     if not arg:
         raise QueryError("用法：封面 <ID/歌名/别名>（中二可用 中二封面 <歌名/ID>）")
@@ -694,9 +705,8 @@ async def _regex(pattern, songs):
 
 
 @guarded
-async def search_handler(event, rt, arg=None, *, kind="filter", pick=False):
-    game = rt.resolve_game(event)
-    text = _arg(event, arg)
+async def search_handler(event, rt, arg=None, *, kind="filter", pick=False, game=None):
+    game, text = _game_arg(_arg(event, arg), game)
     if not text:
         raise QueryError("请提供正则、版本名或筛选条件。")
     if kind == "version" and text.lower() in {v.lower() for v in ALL_VERSIONS}:
@@ -984,10 +994,10 @@ async def server_status_handler(event, rt):
 async def plate_info_handler(event, rt, arg=None, *, game=None):
     """按名称或 ID 查询牌子，列表每页展示十二张。"""
     command = event.get_message_str().strip().lstrip("/").partition(" ")[0]
-    if not game:
-        game = {"中二牌子列表": CHU, "牌子列表": MAI}.get(command) or rt.resolve_game(event)
     browse = "牌子列表" in command
-    keyword = _arg(event, arg).strip()
+    if browse and not game:
+        game = CHU if command == "中二牌子列表" else MAI
+    game, keyword = _game_arg(_arg(event, arg).strip(), game)
     page = 1
     if browse and (m := re.search(r"(?:^|\s)([0-9]{1,9})$", keyword)):
         page = int(m[1])

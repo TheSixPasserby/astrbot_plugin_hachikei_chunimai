@@ -3,7 +3,7 @@
 用法：
     python tools/preview_b30.py [输出路径]
 
-默认输出到 /tmp/b30_preview.png。
+默认输出到 /tmp/b30_preview.png，同时生成 /tmp/o30_preview.png。
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ if "astrbot_plugin_hachikei_chunimai" not in sys.modules:
 
 from PIL import Image, ImageDraw  # noqa: E402
 
+from astrbot_plugin_hachikei_chunimai.commands.chu_score import rank_chu_o30  # noqa: E402
 from astrbot_plugin_hachikei_chunimai.data.unified import UnifiedScore, chu_rating  # noqa: E402
 from astrbot_plugin_hachikei_chunimai.render.b30 import B30PlayerMeta, render_b30  # noqa: E402
 
@@ -137,6 +138,9 @@ def main() -> int:
         covers,
         meta=meta,
     )
+    overall, rating = rank_chu_o30(bests + new_bests, {})
+    render_b30("HachiKei 示例", rating, [("O30 · 全曲 Best 30", overall)], covers,
+               meta=meta).save("/tmp/o30_preview.png")
     img.convert("RGB").save(out, quality=92)
     print(f"B30 图已生成：{out} ({img.width}x{img.height})")
     return 0

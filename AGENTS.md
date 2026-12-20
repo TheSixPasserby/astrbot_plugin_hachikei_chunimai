@@ -6,7 +6,7 @@
 ## 1. 项目一句话定位
 
 `astrbot_plugin_hachikei_chunimai` 是 **AstrBot** 综合音游插件，支持 **maimai DX** 与 **CHUNITHM**：
-- 双查分器后端（**水鱼 DivingFish** + **落雪咖啡屋 Lxns**）：官方高清游戏素材 B50 / AP50 / B40 / R50 / 歌50 / B30 图表渲染、通用「随心配」组合筛选、高清完成表/未完成表/定数表、底分趋势折线图、单曲 `minfo`、全服统计 `ginfo`、分数线、排行榜、推分建议、段位表/随机段位与个人主题/外观定制
+- 双查分器后端（**水鱼 DivingFish** + **落雪咖啡屋 Lxns**）：官方高清游戏素材 B50 / AP50 / B40 / R50 / 歌50 / B30 / O30 图表渲染、通用「随心配」组合筛选、高清完成表/未完成表/定数表、底分趋势折线图、单曲 `minfo`、全服统计 `ginfo`、分数线、排行榜、推分建议、段位表/随机段位与个人主题/外观定制
 - 10 维度搜歌（曲名 / 定数 / BPM / 曲师 / 谱师 / ID / 别名 / 正则 / 版本 / 随心配条件搜索）与 3 款群聊猜歌游戏（文字猜歌 + 曲绘裁切猜歌 + 舞萌开字母）
 - 本地群机厅排卡系统（`j` / `排卡管理` / `<机厅>几` / `<机厅><人数>` / `+1`/`-1`）、公共别名投票、Yuzuchan WebSocket 别名推送、本地群别称与趣味工具（`roll` / `sjcj` / `秋什么` / `maijacket`）
 - 基于 `maimai-py==1.6.0` 的 `SGWCMAID` 街机二维码同步至水鱼 / 落雪
@@ -67,7 +67,7 @@
 | 高清单曲卡、全服统计与段位卡 | [commands/song_card.py](commands/song_card.py), [render/song_card.py](render/song_card.py), [render/ginfo.py](render/ginfo.py), [render/dan.py](render/dan.py) | `build_card`, `song_picture`, `render_song_card`, `render_ginfo_card`, `render_dan_card` |
 | 官方高清游戏素材贴图加载 | [render/sprites.py](render/sprites.py), [render/assets/game/](render/assets/game/) | `load_game_sprite`, `compose_dx_stars_sprite`, `compose_chu_class_emblem`, `mai_course_sprite_index` |
 | B50 / AP50 渲染（PRiSM/CiRCLE/MAGiCAL） | [render/b50.py](render/b50.py) | `render_b50`, `B50PlayerMeta`, `render/badges.py` |
-| B30 / 共享画布（CHUNITHM X-VERSE-X） | [render/b30.py](render/b30.py), [render/canvas.py](render/canvas.py) | `render_b30`, `B30PlayerMeta`, `draw_ambient_card_base` |
+| B30 / O30 / 共享画布（CHUNITHM X-VERSE-X） | [render/b30.py](render/b30.py), [render/canvas.py](render/canvas.py) | `render_b30`, `B30PlayerMeta`, `draw_ambient_card_base` |
 | 高清完成表 / 未完成表 / 定数表 / 趋势图 | [render/completion.py](render/completion.py), [render/trend.py](render/trend.py) | `render_completion_table`, `CompletionItem`, `render_rating_trend`, `TrendPoint` |
 | 扩展查分 / 随心配 / 段位 / 趋势 / 封面 | [commands/prober_ext.py](commands/prober_ext.py), [commands/score_common.py](commands/score_common.py) | `mai_b40_handler`, `recent_50_handler`, `custom_best_handler`, `completion_table_handler`, `rating_trend_handler`, `dan_course_handler` |
 | 舞萌开字母 & 群机厅排卡 | [commands/mai_letter.py](commands/mai_letter.py), [commands/arcade.py](commands/arcade.py) | `LetterGameService`, `ArcadeService` |
@@ -96,12 +96,14 @@
 
 ---
 
-6. **定数快照**：包入口 `__init__.py` 注入服务工厂。`rt.ds_history` 保存数据，刷新时临时创建 HTTP 客户端并在 `finally` 关闭。自然语言后缀查不到歌曲时静默，显式命令保留错误提示。
+6. **分表路由**：`b50` 固定舞萌，`b30` 与 `o30` 固定中二。`commands/chu_score.py` 的 `select_chu_o30` 跨版本按谱面去重，取 Rating 前 30，合计除以 30，无 R10。
+
+7. **定数快照**：包入口 `__init__.py` 注入服务工厂。`rt.ds_history` 保存数据，刷新时临时创建 HTTP 客户端并在 `finally` 关闭。自然语言后缀查不到歌曲时静默，显式命令保留错误提示。
 
 ## 5. 标准验证命令
 
 ```bash
-# 当前含 44 个测试文件、479 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
+# 当前含 45 个测试文件、499 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
 # 1. 全量单元测试（本地无 maimai-py 时 test_qr_sync_migration.py 会自动 skip）
 python -m pytest tests -v
 

@@ -114,7 +114,10 @@ class MaiChuPlugin(Star):
             return "⚠️ maimai 曲库未就绪，请稍后重试或让管理员更新数据。"
         return None
 
-    async def _route_b50(self, event: AstrMessageEvent, game: str, *, ap_only: bool = False, chu_b50: bool = False):
+    async def _route_b50(
+        self, event: AstrMessageEvent, game: str, *,
+        ap_only: bool = False, chu_b50: bool = False, chu_o30: bool = False,
+    ):
         creds = await self.rt.resolve_credentials(event)
         prober = self.rt.get_prober(event, "maimai") if game == "maimai" and not ap_only else "lxns"
         has_explicit_query = len(event.get_message_str().strip().split(maxsplit=1)) > 1
@@ -136,7 +139,7 @@ class MaiChuPlugin(Star):
             async for r in chu_b30_handler(
                 event, self.rt.lxns, self.rt.chu_data,
                 qq=creds.qq, lxns_token=creds.lxns_token, cover_cache=self.rt.chu_covers,
-                user_prefs=prefs, b50=chu_b50,
+                user_prefs=prefs, b50=chu_b50, o30=chu_o30,
             ):
                 yield r
         elif prober == "lxns":
@@ -191,21 +194,12 @@ class MaiChuPlugin(Star):
     async def _run_mai_alias_cmd(self, event: AstrMessageEvent, handler, **kwargs):
         if self.rt.is_group_disabled(event):
             return
-        if self.rt.resolve_game(event) != "maimai":
-            yield self._message("CHUNITHM 别名功能暂未实现。")
-            return
         async for r in handler(event, **kwargs):
             yield r
 
     # ================================================================
     # 账号 / 管理 / 帮助
     # ================================================================
-
-    @command("更改游戏", alias={"game", "切换游戏"})
-    async def _switch_game(self, event: AstrMessageEvent):
-        """切换个人或群默认查询游戏（舞萌/中二）。"""
-        async for r in self.admin.switch_game(event):
-            yield r
 
     @command("switchprober", alias={"切换查分器", "更改查分器"})
     async def _switch_prober(self, event: AstrMessageEvent):
@@ -281,13 +275,12 @@ class MaiChuPlugin(Star):
 
     @command("help", alias={"帮助"})
     async def _help(self, event: AstrMessageEvent):
-        """查看插件完整指令帮助图与文本菜单。"""
+        """查看帮助图，发送 help 中二 或 help chu 使用深色主题。"""
         if self.rt.is_group_disabled(event):
             return
-        current_game = self.rt.resolve_game(event)
-        gid = self.rt.group_id(event)
-        group_game = self.rt.group_store.get_group_game_mode(gid) if gid else None
-        async for r in help_handler(event, current_game, group_game):
+        args = event.get_message_str().strip().lower().split()
+        theme = "chunithm" if args[1:] in (["中二"], ["chu"]) else "maimai"
+        async for r in help_handler(event, theme):
             yield r
 
     @command("ahelp", alias={"管理帮助"})
@@ -392,6 +385,14 @@ class MaiChuPlugin(Star):
         async for r in self._route_b50(event, "chunithm"):
             yield r
 
+    @command("o30", alias={"chuo30", "中二o30"})
+    async def _chu_o30(self, event: AstrMessageEvent):
+        """查询中二节奏不分新旧版本的全曲最佳 30 谱面。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for r in self._route_b50(event, "chunithm", chu_o30=True):
+            yield r
+
     @command("churise", alias={"中二推分"})
     async def _chu_rise(self, event: AstrMessageEvent):
         """按等级查看中二节奏推分建议。"""
@@ -448,7 +449,7 @@ class MaiChuPlugin(Star):
         async for r in extra.fit_ds_handler(event, self.rt):
             yield r
 
-    @command("chuminfo")
+    @command("chuminfo", alias={"中二minfo"})
     async def _chu_minfo(self, event: AstrMessageEvent):
         """查询中二节奏单曲个人游玩成绩。"""
         if self.rt.is_group_disabled(event):
@@ -456,7 +457,7 @@ class MaiChuPlugin(Star):
         async for r in self._route_minfo(event, "chunithm"):
             yield r
 
-    @command("chusearch")
+    @command("chusearch", alias={"中二查歌"})
     async def _chu_search(self, event: AstrMessageEvent):
         """按曲名关键词搜索中二节奏歌曲。"""
         if self.rt.is_group_disabled(event):
@@ -467,7 +468,7 @@ class MaiChuPlugin(Star):
         async for r in chu_search_handler(event, self.rt.chu_data, **self._card_options("chunithm")):
             yield r
 
-    @command("chuid")
+    @command("chuid", alias={"中二id"})
     async def _chu_id(self, event: AstrMessageEvent):
         """按歌曲 ID 查询中二节奏歌曲详情。"""
         if self.rt.is_group_disabled(event):
@@ -534,32 +535,29 @@ class MaiChuPlugin(Star):
             yield r
 
     # ================================================================
-    # 无前缀通用路由命令
+    # 舞萌无前缀命令
     # ================================================================
 
     @command("b50")
     async def _b50(self, event: AstrMessageEvent):
-        """查询当前默认游戏的 Best 分表（舞萌 B50 / 中二 B30）。"""
+        """查询舞萌 DX Best 50 分表。"""
         if self.rt.is_group_disabled(event):
             return
-        async for r in self._route_b50(event, self.rt.resolve_game(event)):
+        async for r in self._route_b50(event, "maimai"):
             yield r
 
     @command("minfo")
     async def _minfo(self, event: AstrMessageEvent):
-        """查询当前默认游戏的单曲个人成绩。"""
+        """查询舞萌 DX 单曲个人成绩。"""
         if self.rt.is_group_disabled(event):
             return
-        async for r in self._route_minfo(event, self.rt.resolve_game(event)):
+        async for r in self._route_minfo(event, "maimai"):
             yield r
 
     @command("ginfo")
     async def _ginfo(self, event: AstrMessageEvent):
         """查询舞萌 DX 单曲谱面全服统计详情。"""
         if self.rt.is_group_disabled(event):
-            return
-        if self.rt.resolve_game(event) == "chunithm":
-            yield self._message("CHUNITHM 暂不支持 ginfo。")
             return
         if err := self._ready_error("maimai"):
             yield self._message(err)
@@ -571,46 +569,38 @@ class MaiChuPlugin(Star):
 
     @command("分数线")
     async def _scoreline(self, event: AstrMessageEvent):
-        """计算当前默认游戏的达成率/分数容错线。"""
+        """计算舞萌 DX 达成率/分数容错线。"""
         if self.rt.is_group_disabled(event):
             return
-        game = self.rt.resolve_game(event)
+        game = "maimai"
         if err := self._ready_error(game):
             yield self._message(err)
-            return
-        if game == "chunithm":
-            async for r in chu_score_line_handler(event, self.rt.chu_data):
-                yield r
             return
         async for r in mai_score_line_handler(event, self.rt.music_data):
             yield r
 
     @command("查歌")
     async def _search(self, event: AstrMessageEvent):
-        """按曲名关键词搜索当前默认游戏的歌曲。"""
+        """按曲名关键词搜索舞萌 DX 歌曲。"""
         if self.rt.is_group_disabled(event):
             return
-        game = self.rt.resolve_game(event)
+        game = "maimai"
         if err := self._ready_error(game):
             yield self._message(err)
             return
-        handler = chu_search_handler if game == "chunithm" else mai_search_music_handler
-        data_mgr = self.rt.chu_data if game == "chunithm" else self.rt.music_data
-        async for r in handler(event, data_mgr, **self._card_options(game)):
+        async for r in mai_search_music_handler(event, self.rt.music_data, **self._card_options(game)):
             yield r
 
     @command("id")
     async def _query_id(self, event: AstrMessageEvent):
-        """按歌曲 ID 查询当前默认游戏的歌曲详情。"""
+        """按歌曲 ID 查询舞萌 DX 歌曲详情。"""
         if self.rt.is_group_disabled(event):
             return
-        game = self.rt.resolve_game(event)
+        game = "maimai"
         if err := self._ready_error(game):
             yield self._message(err)
             return
-        handler = chu_id_handler if game == "chunithm" else mai_query_by_id_handler
-        data_mgr = self.rt.chu_data if game == "chunithm" else self.rt.music_data
-        async for r in handler(event, data_mgr, **self._card_options(game)):
+        async for r in mai_query_by_id_handler(event, self.rt.music_data, **self._card_options(game)):
             yield r
 
     @command("ranking", alias={"查看排名", "查看排行"})
@@ -618,11 +608,8 @@ class MaiChuPlugin(Star):
         """查看水鱼查分器舞萌 Rating 排行榜。"""
         if self.rt.is_group_disabled(event):
             return
-        if self.rt.resolve_game(event) == "maimai":
-            async for r in mai_ranking_handler(event, self.rt.api):
-                yield r
-        else:
-            yield self._message("CHUNITHM 暂无全局排行榜，请使用 `chub30` 查看个人 Rating 构成。")
+        async for r in mai_ranking_handler(event, self.rt.api):
+            yield r
 
     @command("myranking", alias={"我的排名"})
     async def _my_ranking(self, event: AstrMessageEvent):
@@ -633,11 +620,8 @@ class MaiChuPlugin(Star):
         if not creds.has_divingfish:
             yield self._message(self._BIND_HINT)
             return
-        if self.rt.resolve_game(event) == "maimai":
-            async for r in mai_my_ranking_handler(event, self.rt.api, qq=creds.qq, token=creds.df_token):
-                yield r
-        else:
-            yield self._message("CHUNITHM 暂无全局排行榜，请使用 `chub30` 查看个人 Rating 构成。")
+        async for r in mai_my_ranking_handler(event, self.rt.api, qq=creds.qq, token=creds.df_token):
+            yield r
 
     # --- 搜索（mai 前缀） ---
 
@@ -724,7 +708,7 @@ class MaiChuPlugin(Star):
         """查看舞萌歌曲历代定数与日服变化。"""
         if self.rt.is_group_disabled(event):
             return
-        async for result in extra.ds_history_handler(event, self.rt, game="maimai"):
+        async for result in extra.ds_history_handler(event, self.rt):
             yield result
 
     @command("中二定数历史", alias={"chuds"})
@@ -781,11 +765,8 @@ class MaiChuPlugin(Star):
         if not self.rt.is_admin(event):
             yield self._message("需要管理员权限。")
             return
-        if self.rt.resolve_game(event) == "maimai":
-            async for r in update_alias_handler(event, self.rt.music_data):
-                yield r
-        else:
-            yield self._message("CHUNITHM 别名功能暂未实现。")
+        async for r in update_alias_handler(event, self.rt.music_data):
+            yield r
 
     @command("aliasadd", alias={"添加别名", "增加别名", "增添别名", "添加别称"})
     async def _add_alias(self, event: AstrMessageEvent):
@@ -1047,7 +1028,7 @@ class MaiChuPlugin(Star):
         """设置个人查分器偏好。"""
         if self.rt.is_group_disabled(event):
             return
-        async for result in self.account.set_prober(event, self.rt.resolve_game(event)):
+        async for result in self.account.set_prober(event, "maimai"):
             yield result
 
     @command("mailetter", alias={"舞萌开字母", "开字母游戏"})

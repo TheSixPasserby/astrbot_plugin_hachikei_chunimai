@@ -47,6 +47,7 @@ def _extract_main_commands() -> tuple[set[str], list[tuple[str, str | None]]]:
 
 def test_default_qqbot_commands_valid_and_registered():
     assert len(DEFAULT_QQBOT_COMMANDS) == 20
+    assert "o30" in {item.name for item in DEFAULT_QQBOT_COMMANDS}
     all_names, _ = _extract_main_commands()
     assert "qqpanel" in all_names
     assert "同步QQ指令" in all_names

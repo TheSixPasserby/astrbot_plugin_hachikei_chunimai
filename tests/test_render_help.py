@@ -14,18 +14,18 @@ def test_help_sections_structure():
 
 
 def test_build_help_text_contains_all_titles():
-    text = build_help_text("maimai", None)
+    text = build_help_text()
     for sec in HELP_SECTIONS.values():
         assert sec["title"] in text
 
 
 def test_render_help_returns_image():
-    img = render_help(HELP_SECTIONS, current_game="maimai", group_game=None)
+    img = render_help(HELP_SECTIONS, current_game="maimai")
     assert img.width > 0 and img.height > 200
 
 
-def test_render_help_with_group_game():
-    img = render_help(HELP_SECTIONS, current_game="chunithm", group_game="maimai")
+def test_render_help_dark_theme():
+    img = render_help(HELP_SECTIONS, current_game="chunithm")
     assert img.width > 0
 
 

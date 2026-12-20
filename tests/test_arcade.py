@@ -55,7 +55,7 @@ def test_commands(tmp_path):
 def test_nlp(tmp_path):
     async def run():
         store = ArcadeStore(tmp_path)
-        nlp = NlpService(NS(arcade_store=store, resolve_game=lambda e: "chunithm", is_group_disabled=lambda e: False))
+        nlp = NlpService(NS(arcade_store=store, music_data=NS(guess_manager=NS(is_active=lambda gid: False)), is_group_disabled=lambda e: False))
         assert not await reply(nlp.handle(event("j")))
         await store.add_arcade("g", "立丰", ["dyc"])
         await store.add_arcade("g", "另一家", ["dyc1"])

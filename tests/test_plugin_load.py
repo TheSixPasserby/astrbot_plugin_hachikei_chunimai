@@ -168,7 +168,6 @@ def test_runtime_helpers_exist(plugin):
         "get_df_token",
         "user_key",
         "group_id",
-        "resolve_game",
         "is_admin",
         "is_group_disabled",
         "is_guess_enabled",
@@ -231,7 +230,7 @@ def test_expected_commands_registered():
             if n.args and isinstance(n.args[0], ast.Constant):
                 names.add(n.args[0].value)
     expected = {
-        "更改游戏", "switchprober", "绑定QQ", "unbindqq", "bindlxns", "unbindlxns",
+        "o30", "switchprober", "绑定QQ", "unbindqq", "bindlxns", "unbindlxns",
         "binddf", "unbinddf", "account", "help", "ahelp", "插件状态", "gametoggle",
         "switchalias", "maiupdate", "maib50", "maiminfo", "maiginfo", "mailine",
         "chub30", "chuminfo", "chusearch", "chuid", "b50", "minfo", "ginfo", "分数线",

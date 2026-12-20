@@ -1,10 +1,10 @@
-"""CHUNITHM 命令：B30、单曲查询、搜歌、ID 查询、别名查询。"""
+"""CHUNITHM 命令：B30、O30、单曲查询、搜歌、ID 查询、别名查询。"""
 
 from __future__ import annotations
 
 import asyncio
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterable
 
 from ..clients.lxns import full_song_list
 from ..clients.cover import CoverCache
@@ -18,9 +18,10 @@ from ..data.chu_data import (
     CHU_DIFF_LABELS,
     CHU_FC_LABELS,
     ChuDataManager,
+    ChuSong,
     chu_rank_label,
 )
-from ..data.unified import chu_rating, from_chunithm
+from ..data.unified import UnifiedScore, chu_rating, from_chunithm
 from ..render.b30 import B30PlayerMeta, render_b30
 from .score_common import enrich_score, fetch_avatar, fetch_player_asset, prefetch_covers, render_image_async, resolve_lxns_player
 
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_CHU_ALIAS_QUERY_RE = re.compile(r"^(.+)\s有什么别[名称]$")
+_CHU_ALIAS_QUERY_RE = re.compile(r"^(.+?)\s*有什么别[名称]$")
 _CHU_ALIAS_SEARCH_RE = re.compile(r"^(.+?)(是什么歌|是啥歌)$")
 _CHU_SCORELINE_RE = re.compile(
     r"^(?:分数线|chuline|中二分数线)\s+([a-zA-Z0-9.+wW]+)\s+(.+?)"
@@ -84,6 +85,44 @@ def _format_chu_song_detail(song) -> str:
     )
 
 
+def select_chu_o30(
+    raw_scores: list[dict], ds_map: dict[tuple[int, int], float], data_mgr: ChuDataManager,
+) -> tuple[list[UnifiedScore], float]:
+    """全版本按谱面去重，未满 30 张的空位按零分计。"""
+    scores = (
+        from_chunithm(item, ds=ds_map.get((int(item.get("id", 0)), int(item.get("level_index", 3)))))
+        for item in raw_scores if not item.get("disabled")
+    )
+    return rank_chu_o30(scores, getattr(data_mgr, "songs", {}))
+
+
+def rank_chu_o30(
+    scores: Iterable[UnifiedScore], songs: dict[int, ChuSong],
+) -> tuple[list[UnifiedScore], float]:
+    """直接查询与随心配 O30 共用同一套排名规则。"""
+    best = {}
+
+    def order(score):
+        return score.rating, score.score or 0
+
+    for score in scores:
+        key = score.music_id, score.level_index
+        song = songs.get(score.music_id)
+        if score.level_index >= 5 or getattr(song, "disabled", False):
+            continue
+        if any(d.get("disabled") and d.get("difficulty") == score.level_index
+               for d in getattr(song, "difficulties", ())):
+            continue
+        if not score.title and song:
+            score.title = getattr(song, "title", "")
+        if score.rating <= 0 and score.ds and score.score:
+            score.rating = chu_rating(score.ds, score.score)
+        if score.rating > 0 and (key not in best or order(score) > order(best[key])):
+            best[key] = score
+    top30 = sorted(best.values(), key=order, reverse=True)[:30]
+    return top30, round(sum(s.rating for s in top30) / 30.0, 2) if top30 else 0.0
+
+
 async def chu_b30_handler(
     event: AstrMessageEvent,
     lxns: LxnsAPI,
@@ -93,9 +132,10 @@ async def chu_b30_handler(
     cover_cache: CoverCache | None = None,
     user_prefs: dict[str, str] | None = None,
     b50: bool = False,
+    o30: bool = False,
     **_: Any,
 ):
-    """CHUNITHM B30 查询（优先复用 ChuDataManager 缓存定数表）。"""
+    """CHUNITHM B30 / B50 / O30 查询（优先复用 ChuDataManager 缓存定数表）。"""
     prefs = user_prefs or {}
     try:
         args = event.get_message_str().strip().split(maxsplit=1)
@@ -123,14 +163,24 @@ async def chu_b30_handler(
             yield plain_result(event, "未找到玩家。请先执行 `绑定QQ <QQ号>` 绑定，或使用 `绑定落雪` 授权。")
             return
 
-        bests_data = (
-            await lxns.oauth_get_bests(lxns_token, "chunithm")
-            if use_oauth
-            else await lxns.chu_bests(friend_code)
-        )
-        bests = bests_data.get("bests") or []
-        selections = bests_data.get("selections") or []
-        new_bests = bests_data.get("new_bests") or []
+        rows = []
+        if o30:
+            try:
+                rows = (await lxns.oauth_get_scores(lxns_token, "chunithm") if use_oauth
+                        else await lxns.chu_scores(friend_code))
+            except Exception as exc:
+                logger.warning("O30 全量成绩不可用，回退至最佳成绩：%s", type(exc).__name__)
+
+        bests, selections, new_bests = [], [], []
+        if not rows:
+            bests_data = (
+                await lxns.oauth_get_bests(lxns_token, "chunithm")
+                if use_oauth
+                else await lxns.chu_bests(friend_code)
+            )
+            bests = bests_data.get("bests") or []
+            selections = bests_data.get("selections") or []
+            new_bests = bests_data.get("new_bests") or []
 
         name = player.get("name", "未知")
         rating = player.get("rating", 0)
@@ -140,7 +190,7 @@ async def chu_b30_handler(
                 item, ds=ds_map.get((int(item.get("id", 0)), int(item.get("level_index", 3))))
             )
 
-        if b50:
+        if b50 and not o30:
             selections = []
             if not new_bests:
                 rows = (await lxns.oauth_get_scores(lxns_token, "chunithm") if use_oauth
@@ -157,9 +207,17 @@ async def chu_b30_handler(
                 bests = bests or top(old, 30)
             bests, new_bests = bests[:30], new_bests[:20]
 
-        best_scores = [_to_unified(b) for b in bests]
-        selection_scores = [_to_unified(s_) for s_ in selections]
-        new_best_scores = [_to_unified(n) for n in new_bests]
+        if o30:
+            best_scores, rating = select_chu_o30(rows or bests + new_bests + selections, ds_map, data_mgr)
+            sections = [("O30 · 全曲 Best 30", best_scores)]
+        else:
+            best_scores = [_to_unified(b) for b in bests]
+            selection_scores = [_to_unified(s_) for s_ in selections]
+            new_best_scores = [_to_unified(n) for n in new_bests]
+
+            sections = [("Best 30", best_scores), ("New 20" if b50 else "New Best 20", new_best_scores)]
+            if not b50:
+                sections.append(("Selection 10", selection_scores))
 
         char_obj = player.get("character") or {}
         char_id = char_obj.get("id") if isinstance(char_obj, dict) else None
@@ -180,7 +238,7 @@ async def chu_b30_handler(
         )
         try:
             covers, avatar, nameplate = await asyncio.gather(
-                prefetch_covers(cache, best_scores + selection_scores + new_best_scores),
+                prefetch_covers(cache, [s for _, scores in sections for s in scores]),
                 fetch_avatar(cache, avatar_url, avatar_key),
                 fetch_player_asset(cache, "chunithm", "plate", prefs.get("chu_plate_id") or player.get("name_plate")),
             )
@@ -201,9 +259,6 @@ async def chu_b30_handler(
             avatar=avatar, nameplate=nameplate,
         )
 
-        sections = [("Best 30", best_scores), ("New 20" if b50 else "New Best 20", new_best_scores)]
-        if not b50:
-            sections.append(("Selection 10", selection_scores))
         b64 = await render_image_async(
             render_b30,
             name,
@@ -211,10 +266,19 @@ async def chu_b30_handler(
             sections,
             covers,
             meta=meta,
-            label="B30 图片",
+            label="O30 图片" if o30 else "B30 图片",
         )
         if b64:
             yield image_result(event, b64)
+            return
+
+        if o30:
+            lines = [f"# 🎵 {name} 的 CHUNITHM O30 (不分新旧)", f"O30 Rating (÷30): {rating:.2f}", "",
+                     "| # | 曲名 | 难度 | 定数 | 分数 | Rating |", "|---|---|---|---|---|---|"]
+            for i, score in enumerate(best_scores, 1):
+                lines.append(f"| {i} | {score.title} | {score.level_label} | {score.ds or '-'} "
+                             f"| {score.score} | {score.rating:.2f} |")
+            yield markdown_result(event, "\n".join(lines))
             return
 
         lines = [f"🎵 {name} 的 CHUNITHM Rating 构成", f"总 Rating: {rating}", ""]
@@ -253,7 +317,7 @@ async def chu_b30_handler(
     except MaimaiError as e:
         yield plain_result(event, describe_error(e))
     except Exception as e:
-        logger.exception("CHUNITHM B30 查询异常")
+        logger.exception("CHUNITHM B30 / B50 / O30 查询异常")
         yield plain_result(event, f"查询失败：{e}")
 
 
@@ -400,7 +464,7 @@ async def chu_alias_query_handler(
     """查询 CHUNITHM 歌曲别名：X有什么别名。"""
     try:
         text = event.get_message_str().strip()
-        m = _CHU_ALIAS_QUERY_RE.match(text)
+        m = _CHU_ALIAS_QUERY_RE.match(text.removeprefix("中二").strip())
         if not m:
             return
 
@@ -430,7 +494,7 @@ async def chu_search_alias_handler(
     """别名查歌：xxx是什么歌（CHUNITHM）。"""
     try:
         text = event.get_message_str().strip()
-        m = _CHU_ALIAS_SEARCH_RE.match(text)
+        m = _CHU_ALIAS_SEARCH_RE.match(text.removeprefix("中二").strip())
         if not m:
             return
 

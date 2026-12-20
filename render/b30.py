@@ -151,6 +151,8 @@ def _select_table_ds_rows(floor_ra: float) -> list[float]:
 
 def _section_kind(sec_title: str) -> str:
     low = sec_title.lower()
+    if "o30" in low or "overall" in low or "全曲" in low:
+        return "overall"
     if "new" in low or "新" in low or "n20" in low:
         return "new"
     if "recent 50" in low or "r50" in low:
@@ -223,7 +225,7 @@ def _draw_header(
         op = f"OP {meta.over_power:.2f} ({meta.over_power_progress:.2f}%)"
         draw.rounded_rectangle((x+276, 143, x+520, 180), 15, fill="#183761")
         draw.text((x+398, 161), op, font=get_font(17, bold=True), anchor="mm", fill="#acf4ff")
-    labels = {"best": "B30", "new": "N20", "recent": "R10", "selection": "S10"}
+    labels = {"overall": "O30", "best": "B30", "new": "N20", "recent": "R10", "selection": "S10"}
     kinds = {_section_kind(title) for title, _ in sections}
     if "recent50" in kinds:
         labels["recent50"] = "R50"

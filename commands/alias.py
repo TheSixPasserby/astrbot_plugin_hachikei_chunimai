@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_ALIAS_QUERY_RE = re.compile(r"^(?:id\s?)?(.+)\s有什么别[名称]$")
+_ALIAS_QUERY_RE = re.compile(r"^(?:id\s?)?(.+?)\s*有什么别[名称]$")
 _ALIAS_APPLY_RE = re.compile(r"^(?:aliasadd|添加别名|增加别名|增添别名|添加别称)\s+(.+)$", re.I)
 _ALIAS_LOCAL_RE = re.compile(r"^(?:aliaslocal|添加本地别名|添加本地别称)\s+(.+)$", re.I)
 _ALIAS_AGREE_RE = re.compile(r"^(?:aliasvote|同意别名|同意别称)\s+(.+)$", re.I)

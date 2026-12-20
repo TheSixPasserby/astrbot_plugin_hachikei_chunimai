@@ -182,9 +182,8 @@ def test_nlp(rt, monkeypatch, text):
 
 
 def test_chu(rt, monkeypatch):
-    rt.resolve_game = lambda e: "chunithm"
     monkeypatch.setattr(ext, "render_image_async", AsyncMock(return_value=None))
-    for text in ("aj50", "ajb30", "aj分数列表", "SUN PLUS定数表", "13+完成表", "随个原创13+"):
+    for text in ("中二aj50", "ajb30", "ajo30", "中二aj分数列表", "中二SUN PLUS定数表", "中二13+完成表", "随个中二原创13+"):
         assert "Test" in run(NlpService(rt).handle(Event(text)))[0]
     assert "Test" in run(fun.chu_what_handler(Event("秋什么"), rt.chu_data))[0]
 
@@ -235,19 +234,18 @@ def test_df(rt):
 
 
 @pytest.mark.parametrize(
-    "fn,text,game",
+    "fn,text",
     [
-        ("mai_b40", "b40", "maimai"),
-        ("recent_50", "r50", "maimai"),
-        ("song_50", "歌50 1", "chunithm"),
-        ("custom_best", "随心配 理想", "maimai"),
-        ("rating_trend", "trend", "maimai"),
-        ("completion_table", "完成表 晓将", "maimai"),
-        ("chu_ds_table", "chutable SUN PLUS", "chunithm"),
+        ("mai_b40", "b40"),
+        ("recent_50", "r50"),
+        ("song_50", "歌50 中二 1"),
+        ("custom_best", "随心配 理想"),
+        ("rating_trend", "trend"),
+        ("completion_table", "完成表 晓将"),
+        ("chu_ds_table", "chutable SUN PLUS"),
     ],
 )
-def test_real_offline_image(rt, fn, text, game):
-    rt.resolve_game = lambda _: game
+def test_real_offline_image(rt, fn, text):
     out = run(getattr(ext, fn + "_handler")(Event(text), rt))
     assert out[0].startswith("pic:iVBOR")
 

@@ -15,14 +15,14 @@ HELP_SECTIONS: dict[str, dict] = {
         "emoji": "📊",
         "title": "maimai DX 查分",
         "commands": [
-            {"cmd": "maib50", "alias": "b50", "desc": "Best 50 分表", "star": True},
+            {"cmd": "maib50", "alias": "b50", "desc": "舞萌 Best 50 分表"},
             {"cmd": "b40 [用户名/好友码]", "alias": "maib40", "desc": "旧版 Rating"},
             {"cmd": "ap50 [好友码]", "alias": "—", "desc": "落雪 AP Best 50"},
             {"cmd": "r50 [好友码]", "alias": "最近50", "desc": "最近游玩"},
             {"cmd": "歌50 <歌曲>", "alias": "song50", "desc": "单曲模拟"},
-            {"cmd": "maiminfo <歌曲>", "alias": "minfo", "desc": "高清单曲卡", "star": True},
-            {"cmd": "maiginfo <歌曲> <难度>", "alias": "ginfo", "desc": "高清全服统计卡", "star": True},
-            {"cmd": "mailine <目标> <歌曲>", "alias": "分数线", "desc": "精确容错分数线", "star": True},
+            {"cmd": "maiminfo <歌曲>", "alias": "minfo", "desc": "高清单曲卡"},
+            {"cmd": "maiginfo <歌曲> <难度>", "alias": "ginfo", "desc": "高清全服统计卡"},
+            {"cmd": "mailine <目标> <歌曲>", "alias": "分数线", "desc": "精确容错分数线"},
             {"cmd": "ranking", "alias": "查看排名", "desc": "查分器排行榜"},
             {"cmd": "myranking", "alias": "我的排名", "desc": "我的排名"},
             {"cmd": "<定数>的<达成率>是多少分", "alias": "—", "desc": "分数计算"},
@@ -33,10 +33,11 @@ HELP_SECTIONS: dict[str, dict] = {
         "title": "CHUNITHM 查分",
         "commands": [
             {"cmd": "chub50", "alias": "中二b50", "desc": "Best 30 + New 20"},
-            {"cmd": "chub30", "alias": "b30", "desc": "Best 30 分表"},
-            {"cmd": "r50 [好友码]", "alias": "最近50", "desc": "最近游玩"},
+            {"cmd": "chub30", "alias": "b30", "desc": "中二 Best 30 分表"},
+            {"cmd": "o30", "alias": "chuo30 / 中二o30", "desc": "不分新旧全曲 Best 30"},
+            {"cmd": "r50 中二 [好友码]", "alias": "最近50 中二", "desc": "最近游玩"},
             {"cmd": "churise [等级] [条数]", "alias": "中二推分", "desc": "单曲推分建议"},
-            {"cmd": "chuminfo <歌曲>", "alias": "—", "desc": "高清单曲卡"},
+            {"cmd": "chuminfo <歌曲>", "alias": "中二minfo", "desc": "高清单曲卡"},
             {"cmd": "chuline <目标> <歌曲>", "alias": "中二分数线", "desc": "容错分数线计算"},
             {"cmd": "中二进度表 <条件>", "alias": "cprogress", "desc": "中二完成进度"},
             {"cmd": "中二完成表 <条件>", "alias": "中二称号完成表", "desc": "称号进度"},
@@ -67,21 +68,21 @@ HELP_SECTIONS: dict[str, dict] = {
         "emoji": "🔍",
         "title": "搜索与封面",
         "commands": [
-            {"cmd": "maisearch <关键词>", "alias": "查歌", "desc": "按曲名搜索", "star": True},
+            {"cmd": "maisearch <关键词>", "alias": "查歌", "desc": "按曲名搜索"},
             {"cmd": "拟合定数查歌 <下限> [上限]", "alias": "—", "desc": "按拟合定数筛选"},
             {"cmd": "maibase <范围>", "alias": "—", "desc": "定数查歌"},
             {"cmd": "maibpm <BPM>", "alias": "—", "desc": "按 BPM 搜索"},
             {"cmd": "maiartist <曲师>", "alias": "—", "desc": "按曲师搜索"},
             {"cmd": "maicharter <谱师>", "alias": "—", "desc": "按谱师搜索"},
-            {"cmd": "maiid <编号>", "alias": "id", "desc": "按 ID 查询", "star": True},
+            {"cmd": "maiid <编号>", "alias": "id", "desc": "按 ID 查询"},
             {"cmd": "正则查歌 <表达式>", "alias": "regexsearch", "desc": "匹配曲名"},
             {"cmd": "版本查歌 <版本>", "alias": "versearch", "desc": "按版本搜索"},
             {"cmd": "条件搜索 <条件>", "alias": "filtersearch", "desc": "组合筛选"},
             {"cmd": "maijacket / 中二封面", "alias": "封面", "desc": "双游戏高清曲绘和谱师"},
-            {"cmd": "chusearch <关键词>", "alias": "—", "desc": "CHUNITHM 搜歌"},
+            {"cmd": "chusearch <关键词>", "alias": "中二查歌", "desc": "CHUNITHM 搜歌"},
             {"cmd": "chubase / chubpm", "alias": "中二定数/BPM", "desc": "中二定数与 BPM 查歌"},
             {"cmd": "chuartist / chucharter", "alias": "中二曲师/谱师", "desc": "中二曲师与谱师查歌"},
-            {"cmd": "chuid <编号>", "alias": "—", "desc": "CHUNITHM ID 查询"},
+            {"cmd": "chuid <编号>", "alias": "中二id", "desc": "CHUNITHM ID 查询"},
             {"cmd": "<别名>是什么歌", "alias": "—", "desc": "别名查询"},
         ],
     },
@@ -139,7 +140,6 @@ HELP_SECTIONS: dict[str, dict] = {
             {"cmd": "绑定QQ <号码>", "alias": "—", "desc": "关联 QQ"},
             {"cmd": "绑定水鱼", "alias": "binddf", "desc": "导入令牌"},
             {"cmd": "绑定落雪", "alias": "bindlxns", "desc": "授权登录"},
-            {"cmd": "更改游戏", "alias": "game", "desc": "切换当前游戏"},
             {"cmd": "设置查分器 <来源>", "alias": "setprober", "desc": "水鱼、落雪或自动"},
             {"cmd": "查称号 [关键词] [页码]", "alias": "中二查称号", "desc": "称号与解锁条件"},
             {"cmd": "头像列表 [关键词] [页码]", "alias": "中二头像列表", "desc": "头像与角色"},
@@ -156,19 +156,13 @@ HELP_SECTIONS: dict[str, dict] = {
 }
 
 
-def build_help_text(current_game: str = "maimai", group_game: str | None = None) -> str:
-    """从 HELP_SECTIONS 动态构建 Markdown 帮助文本（单一数据源）。"""
-    game_label = "maimai DX" if current_game == "maimai" else "CHUNITHM"
-    header = f"# 🎵 maimai DX & CHUNITHM 综合助手\n\n🎮 当前查询游戏: **{game_label}**"
-    if group_game is not None:
-        group_label = "maimai DX" if group_game == "maimai" else "CHUNITHM"
-        header += f"  |  群默认: **{group_label}**"
-
+def build_help_text() -> str:
+    """从 HELP_SECTIONS 动态构建 Markdown 帮助文本。"""
     lines = [
-        header,
+        "# 🎵 maimai DX & CHUNITHM 综合助手",
         "",
         "> 首次使用请发送 **`绑定账号`** 查看绑定指引。",
-        "> 带 ⭐ 的命令支持查询游戏路由：前缀 `mai`/`chu` 可强制指定游戏。",
+        "> b50 查舞萌，b30 和 o30 查中二。发送 help 中二 查看深色海报。",
         "> 发送「同步数据 水鱼/落雪」后发送街机二维码即可同步成绩。",
     ]
 
@@ -185,8 +179,6 @@ def build_help_text(current_game: str = "maimai", group_game: str | None = None)
         for c in sec["commands"]:
             alias = c["alias"]
             alias_cell = f"`{alias}`" if alias and alias != "—" else "—"
-            if c.get("star"):
-                alias_cell += " ⭐"
             lines.append(f"| `{c['cmd']}` | {alias_cell} | {c['desc']} |")
 
     return "\n".join(lines)
@@ -197,7 +189,6 @@ ADMIN_HELP_TEXT = """\
 
 | 命令 | 别名 | 说明 |
 |------|------|------|
-| `更改游戏 群 舞萌/中二` | — | 设置群默认查询游戏 |
 | `更改查分器 水鱼/落雪` | `切换查分器` | 切换舞萌查分器 |
 | `更改别名源 <游戏> <数据源>` | `切换别名源` | 切换别名数据源 |
 | `插件状态` | — | 查看各子系统就绪状态 |
@@ -214,7 +205,6 @@ ADMIN_HELP_TEXT = """\
 async def help_handler(
     event: AstrMessageEvent,
     current_game: str = "maimai",
-    group_game: str | None = None,
 ):
     from ..render.help import render_help
 
@@ -222,13 +212,12 @@ async def help_handler(
         render_help,
         HELP_SECTIONS,
         current_game=current_game,
-        group_game=group_game,
         label="帮助图",
     )
     if b64:
         yield image_result(event, b64)
         return
-    yield markdown_result(event, build_help_text(current_game, group_game))
+    yield markdown_result(event, build_help_text())
 
 
 async def admin_help_handler(event: AstrMessageEvent):

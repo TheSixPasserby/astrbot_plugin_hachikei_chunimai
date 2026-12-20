@@ -12,21 +12,6 @@ def _make_store() -> GroupConfigStore:
     return GroupConfigStore(d)
 
 
-def test_set_group_game_mode_concurrent():
-    async def _run():
-        store = _make_store()
-        await asyncio.gather(*[
-            store.set_group_game_mode(f"g{i}", "chunithm" if i % 2 == 0 else "maimai")
-            for i in range(50)
-        ])
-        for i in range(50):
-            expect = "chunithm" if i % 2 == 0 else "maimai"
-            assert store.get_group_game_mode(f"g{i}") == expect
-        assert store.get_group_game_mode("not_exist") == "maimai"
-
-    asyncio.run(_run())
-
-
 def test_set_prober_concurrent():
     async def _run():
         store = _make_store()

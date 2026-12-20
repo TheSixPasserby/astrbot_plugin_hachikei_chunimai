@@ -53,7 +53,7 @@ async def async_write_json(path: Path, data: Any) -> None:
 
 
 class UserStore:
-    """JSON 文件后端的用户数据存储（QQ、落雪 OAuth Token、水鱼 Import-Token、个人游戏模式）。"""
+    """JSON 文件后端的用户数据存储（QQ、落雪 OAuth Token、水鱼 Import-Token、个人偏好）。"""
 
     def __init__(self, data_dir: Path) -> None:
         self._path = data_dir / "users.json"
@@ -98,27 +98,6 @@ class UserStore:
                     rec.pop("prefs")
                     self._cleanup_if_empty(user_key)
             await self.save()
-
-    # --- 个人游戏模式 ---
-
-    async def set_game_mode(self, user_key: str, game: str) -> None:
-        """设置个人游戏模式。空字符串表示清除个人设置。"""
-        async with self._lock:
-            if game:
-                rec = self._data.setdefault(user_key, {})
-                rec["game_mode"] = game
-            else:
-                rec = self._data.get(user_key)
-                if not rec or "game_mode" not in rec:
-                    return
-                rec.pop("game_mode", None)
-                self._cleanup_if_empty(user_key)
-            await self.save()
-
-    def get_game_mode(self, user_key: str) -> str:
-        """获取个人游戏模式。空字符串表示未设置。"""
-        d = self._data.get(user_key)
-        return (d.get("game_mode", "") or "") if d else ""
 
     # --- QQ 绑定 ---
 
@@ -228,7 +207,7 @@ class UserStore:
 
 
 class GroupConfigStore:
-    """群级配置存储（猜歌开关、别名推送开关、禁用群列表、默认游戏、查分器）。"""
+    """群级配置存储（猜歌开关、别名推送开关、禁用群列表、查分器）。"""
 
     def __init__(self, data_dir: Path) -> None:
         self._dir = data_dir
@@ -310,17 +289,6 @@ class GroupConfigStore:
 
     def get_all_alias_push_sessions(self) -> dict[str, str]:
         return dict(self._load_dict("alias_push_sessions"))
-
-    # --- 游戏模式（群级） ---
-
-    def get_group_game_mode(self, group_id: str) -> str:
-        return self._load_dict("game_mode").get(group_id, "maimai")
-
-    async def set_group_game_mode(self, group_id: str, game: str) -> None:
-        async with self._lock:
-            data = self._load_dict("game_mode")
-            data[group_id] = game
-            await self._save_dict("game_mode", data)
 
     # --- 查分器选择（群级） ---
 

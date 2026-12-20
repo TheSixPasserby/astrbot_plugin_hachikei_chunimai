@@ -104,7 +104,6 @@ def test_nlp_group_does_not_swallow_commands_when_guess_unsolved(tmp_path):
         lxns = None
 
         def is_group_disabled(self, _e): return False
-        def resolve_game(self, _e): return "maimai"
         def get_qq(self, _e): return None
         def get_df_token(self, _e): return ""
         def get_prober(self, _e, _g): return "divingfish"
@@ -239,8 +238,8 @@ def test_alias_english_commands_and_add_local_alias(tmp_path):
 
 
 def test_build_help_text_generated_from_help_sections():
-    text = build_help_text("chunithm", "maimai")
-    assert "CHUNITHM" in text and "群默认: **maimai DX**" in text
+    text = build_help_text()
+    assert "CHUNITHM" in text and "o30" in text
     for sec in HELP_SECTIONS.values():
         assert sec["title"] in text
         for cmd in sec["commands"]:
@@ -263,11 +262,10 @@ def test_appearance_commands_and_persistence(tmp_path):
         groups = GroupConfigStore(tmp_path)
         service = AccountService(users, groups, {}, None)
         uid = "aiocqhttp:1001"
-        await groups.set_group_game_mode("g1", "chunithm")
         cases = [
             (service.set_icon, "设置头像", "123", "mai_icon_id"),
-            (service.set_plate, "设置牌子", "456", "chu_plate_id"),
-            (service.set_plate, "设置牌子 舞萌", "789", "mai_plate_id"),
+            (service.set_plate, "设置牌子 中二", "456", "chu_plate_id"),
+            (service.set_plate, "设置牌子", "789", "mai_plate_id"),
             (service.set_frame, "设置背景框", "12", "mai_frame_id"),
             (service.set_theme, "切换主题", "魔法", "b50_theme"),
         ]

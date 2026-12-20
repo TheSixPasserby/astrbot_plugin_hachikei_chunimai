@@ -288,10 +288,7 @@ class AccountService:
             if args and args[0].lower() in ("中二", "舞萌", "mai", "chu"):
                 game = args.pop(0).lower()
             else:
-                gid = _group_id(event)
-                game = self.user_store.get_game_mode(uid) or (
-                    self.group_store.get_group_game_mode(gid) if gid else "maimai"
-                )
+                game = "maimai"
             if game in ("中二", "chunithm", "chu"):
                 key = "chu_plate_id"
         value = args[0].lower() if len(args) == 1 else ""
@@ -418,9 +415,11 @@ class AccountService:
 
         yield self._message(event, "\n".join(lines))
 
-    async def set_prober(self, event: AstrMessageEvent, game: str):
+    async def set_prober(self, event: AstrMessageEvent, game: str = "maimai"):
         """设置个人默认查分器。"""
         parts = event.get_message_str().strip().lstrip("/").split()
+        if len(parts) == 3 and parts[1] in ("中二", "舞萌"):
+            game = "chunithm" if parts.pop(1) == "中二" else "maimai"
         choices = {"水鱼": "divingfish", "落雪": "lxns", "自动": ""}
         if len(parts) != 2 or parts[1] not in choices:
             yield plain_result(event, "用法：设置查分器 水鱼 / 落雪 / 自动")

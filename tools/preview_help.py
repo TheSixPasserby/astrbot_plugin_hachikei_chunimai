@@ -10,6 +10,6 @@ from astrbot_plugin_hachikei_chunimai.render.help import render_help
 
 if __name__ == "__main__":
     for game, path in (("maimai", "/tmp/help_preview.png"), ("chunithm", "/tmp/help_chu_preview.png")):
-        poster = render_help(HELP_SECTIONS, current_game=game, group_game="maimai")
+        poster = render_help(HELP_SECTIONS, current_game=game)
         poster.save(path)
         print(path, poster.size)

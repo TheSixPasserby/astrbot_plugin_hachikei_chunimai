@@ -16,7 +16,7 @@
 4. **若需同步至 QQ 官方指令面板**：调整 [clients/qqbot_panel.py](../clients/qqbot_panel.py) 的 `DEFAULT_QQBOT_COMMANDS`（总数 `<= 20`，`name` 无 `/`，显示宽度 `name <= 14`、`desc <= 28`）。
 
 ### 1.2 新增自然语言无前缀指令
-- 在 [commands/nlp.py](../commands/nlp.py) 顶部预编译模块级正则 `_XXX_RE = re.compile(...)`，然后在 `NlpService.handle()` 按游戏分支添加匹配调用。
+- 在 [commands/nlp.py](../commands/nlp.py) 顶部预编译模块级正则 `_XXX_RE = re.compile(...)`，然后在 `NlpService.handle()` 根据指令前后缀指定目标曲库。
 - **注意**：不要破坏群聊猜歌优先级——猜歌仅在实际命中时才提前 `return`。
 
 ### 1.3 新增外部 HTTP 客户端 / API 方法
@@ -24,14 +24,14 @@
 - **严禁**在实例字段中保存任何用户级凭据；所有用户态方法显式接收 `token` / `access_token`。
 - 在包入口 [__init__.py](../__init__.py) 装配常驻客户端，在 `PluginRuntime.close()` 关闭。临时客户端参照 `DSHistoryManager.refresh_from_remote()`，在 `finally` 中关闭。
 
-### 1.4 调整 B50 / B30 / 完成表 / 趋势图 / 帮助图渲染与预览验收
+### 1.4 调整 B50 / B30 / O30 / 完成表 / 趋势图 / 帮助图渲染与预览验收
 1. 官方游戏素材位于 [render/assets/game/](../render/assets/game/)，由 [render/sprites.py](../render/sprites.py) 统一加载与缓存；缺失素材时由 [render/badges.py](../render/badges.py) 与渐变背景无缝回退。
 2. 新增半透明视觉层请使用独立图层 + `alpha_composite()` 或 `tint_white()`/`tint_dark()` 实色混合，禁止在主 `RGBA` 画布直接用 `ImageDraw` 覆写低 Alpha 色块。
 3. 运行全套离线预览并实际打开图片审查（重点检查文字截断、豆腐框、配色对比度及边缘留白）：
    ```bash
    python tools/preview_b50.py /tmp/b50_preview.png circle
    python tools/preview_b50.py /tmp/b50_magical.png magical
-   python tools/preview_b30.py /tmp/b30_preview.png
+   python tools/preview_b30.py /tmp/b30_preview.png  # 同时生成 /tmp/o30_preview.png
    python tools/preview_extra.py
    python tools/preview_help.py
    ```
@@ -48,12 +48,13 @@ UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pyt
 
 ---
 
-## 2. 完整测试套件索引（44 个测试文件，479 项测试）
+## 2. 完整测试套件索引（45 个测试文件，499 项测试）
 
 共享夹具：[tests/conftest.py](../tests/conftest.py) — 自动将仓库根路径注册为包 `astrbot_plugin_hachikei_chunimai`，确保无论工作目录名称如何都能隔离稳定运行。
 
 | 分类 | 测试文件 | 核心验证内容 |
 |---|---|---|
+| **全曲分表与固定路由** | `test_chu_o30_and_no_switch.py` | `b50` 固定舞萌，`b30`、`o30` 固定中二。覆盖全曲排名、接口回退、单分区渲染、别名和帮助主题 |
 | **双主题与新命令** | `test_wave7_audit.py` | 109 个命令的异步生成器与中文说明、图鉴分页、双主题文字边界、JP 色标、NLP 误触与客户端回收 |
 | | `test_ds_history.py`, `test_plates.py`, `test_song_card_and_ext.py`, `test_wave8_rise_plate.py` | 快照刷新及回退、日服表、牌子与称号、单曲卡、头像、拟合定数、中二 B50/推分与版牌进度卡 |
 | | `test_milestone2_ginfo_scoreline_chu.py`, `test_milestone3_dan_ping.py` | 2027 高清 ginfo 卡、双游戏精确分数线、落雪版牌/等级进度、中二四维搜歌、四曲段位卡与 `maiping` |
@@ -67,8 +68,8 @@ UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pyt
 | | `test_unbind_qq.py` | `解绑QQ` 幂等清理与三端解绑命令完整性 |
 | | `test_token_lifecycle.py` | 落雪 OAuth Token 写入、过期时间判断与自动续期触发 |
 | | `test_df_token_query.py` | 水鱼 `Import-Token` 优先于 QQ 查询与无凭据错误提示 |
-| | `test_group_config_store.py` | 并发写锁保护下的群游戏模式、查分器与开关持久化 |
-| | `test_admin.py` | 管理员切换游戏、查分器别名映射与 `get_prober()` |
+| | `test_group_config_store.py` | 并发写锁保护下的群查分器与开关持久化 |
+| | `test_admin.py` | 查分器别名映射与 `get_prober()` |
 | | `test_sync.py`, `test_sgid_functions.py` | `SGWCMAID` 提取、归一化、180s 时效与未装依赖友好报错 |
 | **数据与业务计算** | `test_unified.py` | DivingFish / Lxns / CHUNITHM → `UnifiedScore`、ID 映射、B40 与理想升档公式 |
 | | `test_filters.py` | 舞萌 & 中二通用「随心配」筛选解析（分类、2026 版本、寸/锁/星标/纯/仅/理想/拟合/防误触） |

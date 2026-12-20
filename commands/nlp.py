@@ -72,85 +72,82 @@ class NlpService:
                 async for result in self.arcade.try_nlp(event):
                     yield result
                     return
-        game = self.rt.resolve_game(event)
-
-        if game == "maimai":
-            # 群聊中先尝试匹配猜歌答案；仅在确实猜中并产出消息时才拦截，未猜中则继续走后续 NLP 规则
-            if is_group_message(event):
-                solved = False
-                async for r in mai_guess_solve_handler(event, self.rt.music_data):
-                    solved = True
-                    yield r
-                if solved:
-                    return
-
-            if _SCORE_CALC_RE.match(text):
-                async for r in mai_score_calc_handler(event, self.rt.music_data):
-                    yield r
+        # 群聊中先尝试匹配猜歌答案；仅在确实猜中并产出消息时才拦截，未猜中则继续走后续 NLP 规则
+        if is_group_message(event):
+            solved = False
+            async for r in mai_guess_solve_handler(event, self.rt.music_data):
+                solved = True
+                yield r
+            if solved:
                 return
 
-            if _FORTUNE_RE.match(text):
-                async for r in daily_fortune_handler(event, self.rt.music_data):
-                    yield r
-                return
+        if _SCORE_CALC_RE.match(text):
+            async for r in mai_score_calc_handler(event, self.rt.music_data):
+                yield r
+            return
 
-            if _MAI_WHAT_RE.match(text) and not text.endswith("有什么歌"):
-                async for r in mai_what_handler(event, self.rt.music_data, rt=self.rt):
-                    yield r
-                return
+        if _FORTUNE_RE.match(text):
+            async for r in daily_fortune_handler(event, self.rt.music_data):
+                yield r
+            return
 
-            if _RANDOM_RE.fullmatch(text):
-                async for r in random_song_handler(event, self.rt.music_data):
-                    yield r
-                return
+        if _MAI_WHAT_RE.match(text) and not text.endswith(("有什么歌", "是什么歌")):
+            async for r in mai_what_handler(event, self.rt.music_data, rt=self.rt):
+                yield r
+            return
 
-            if text.startswith("分数线"):
-                async for r in mai_score_line_handler(event, self.rt.music_data):
-                    yield r
-                return
+        if _RANDOM_RE.fullmatch(text):
+            async for r in random_song_handler(event, self.rt.music_data):
+                yield r
+            return
 
-            if text.endswith("进度") and (_PLATE_RE.fullmatch(text) or _LEVEL_PROG_RE.fullmatch(text)):
-                prober = self.rt.get_prober(event, "maimai") if hasattr(self.rt, "get_prober") else "divingfish"
-                if hasattr(self.rt, "resolve_credentials"):
-                    creds = await self.rt.resolve_credentials(event)
-                    qq, df_token, lxns_token = creds.qq, creds.df_token, creds.lxns_token
-                else:
-                    qq = self.rt.get_qq(event)
-                    df_token = self.rt.get_df_token(event)
-                    lxns_token = ""
-                lxns = getattr(self.rt, "lxns", None)
-                if text[:1].isdigit():
-                    async for r in mai_level_progress_handler(
-                        event, self.rt.api, self.rt.music_data,
-                        qq=qq, token=df_token, prober=prober, lxns=lxns, lxns_token=lxns_token,
-                    ):
-                        yield r
-                else:
-                    async for r in mai_plate_progress_handler(
-                        event, self.rt.api, self.rt.music_data,
-                        qq=qq, token=df_token, cover_cache=getattr(self.rt, "mai_covers", None),
-                        prober=prober, lxns=lxns, lxns_token=lxns_token,
-                    ):
-                        yield r
-                return
+        if text.startswith("分数线"):
+            async for r in mai_score_line_handler(event, self.rt.music_data):
+                yield r
+            return
 
-            if _RISE_RE.match(text):
-                prober = self.rt.get_prober(event, "maimai")
+        if text.endswith("进度") and (_PLATE_RE.fullmatch(text) or _LEVEL_PROG_RE.fullmatch(text)):
+            prober = self.rt.get_prober(event, "maimai") if hasattr(self.rt, "get_prober") else "divingfish"
+            if hasattr(self.rt, "resolve_credentials"):
                 creds = await self.rt.resolve_credentials(event)
-                async for r in mai_rise_score_handler(
-                    event,
-                    self.rt.api,
-                    self.rt.music_data,
-                    prober=prober,
-                    lxns=self.rt.lxns,
-                    lxns_token=creds.lxns_token,
-                    qq=creds.qq,
-                    token=creds.df_token,
+                qq, df_token, lxns_token = creds.qq, creds.df_token, creds.lxns_token
+            else:
+                qq = self.rt.get_qq(event)
+                df_token = self.rt.get_df_token(event)
+                lxns_token = ""
+            lxns = getattr(self.rt, "lxns", None)
+            if text[:1].isdigit():
+                async for r in mai_level_progress_handler(
+                    event, self.rt.api, self.rt.music_data,
+                    qq=qq, token=df_token, prober=prober, lxns=lxns, lxns_token=lxns_token,
                 ):
                     yield r
-                return
+            else:
+                async for r in mai_plate_progress_handler(
+                    event, self.rt.api, self.rt.music_data,
+                    qq=qq, token=df_token, cover_cache=getattr(self.rt, "mai_covers", None),
+                    prober=prober, lxns=lxns, lxns_token=lxns_token,
+                ):
+                    yield r
+            return
 
-        if game == "chunithm" and text.startswith("分数线"):
+        if _RISE_RE.match(text):
+            prober = self.rt.get_prober(event, "maimai")
+            creds = await self.rt.resolve_credentials(event)
+            async for r in mai_rise_score_handler(
+                event,
+                self.rt.api,
+                self.rt.music_data,
+                prober=prober,
+                lxns=self.rt.lxns,
+                lxns_token=creds.lxns_token,
+                qq=creds.qq,
+                token=creds.df_token,
+            ):
+                yield r
+            return
+
+        if text.startswith("中二分数线"):
             async for r in chu_score_line_handler(event, self.rt.chu_data):
                 yield r
             return
@@ -164,13 +161,13 @@ class NlpService:
             return
         history = re.fullmatch(r"(中二|舞萌)?(.+?)定数历史", text)
         if history and text not in ("更新定数历史", "中二定数历史", "舞萌定数历史") and history[2].strip():
-            target = {"中二": "chunithm", "舞萌": "maimai"}.get(history[1], game)
+            target = "chunithm" if history[1] == "中二" else "maimai"
             async for result in extra.ds_history_handler(event, self.rt, history[2], game=target):
                 yield result
             return
         jp = re.fullmatch(r"(中二|舞萌)?((?:日服|jp)\s*\d{1,2}(?:\+|\.\d)?)定数表(?:\s+(\d+))?", text, re.I)
         if jp:
-            target = {"中二": "chunithm", "舞萌": "maimai"}.get(jp[1], game)
+            target = "chunithm" if jp[1] == "中二" else "maimai"
             arg = jp[2] + (" " + jp[3] if jp[3] else "")
             if target == "chunithm":
                 route = extra.chu_ds_table_handler(event, self.rt, arg)
@@ -189,18 +186,17 @@ class NlpService:
                 yield r
             return
         suffix = re.fullmatch(
-            r"(.+?)(未完成表|完成表|分数列表|定数表|有什么歌|b40|b30|b50|50)(?:\s+(\d+))?", text, re.I
+            r"(.+?)(未完成表|完成表|分数列表|定数表|有什么歌|b40|b30|o30|b50|50)(?:\s+(\d+))?", text, re.I
         )
-        pick = text.startswith("随个") and (game == "chunithm" or not _RANDOM_RE.fullmatch(text))
+        pick = text.startswith("随个") and not _RANDOM_RE.fullmatch(text)
         if suffix or pick:
             arg, kind, page = suffix.groups() if suffix else (text[2:], "有什么歌", None)
             kind = kind.lower()
-            target = "chunithm" if kind == "b30" else "maimai" if kind == "b40" else game
-            if kind in ("完成表", "未完成表"):
-                if arg.startswith("中二"):
-                    target, arg = "chunithm", arg[2:].strip()
-                elif game == "maimai" and parse_mai_filter(arg).unmatched:
-                    target = "chunithm"
+            target = "chunithm" if kind in ("b30", "o30") else "maimai"
+            if arg.startswith("中二"):
+                target, arg = "chunithm", arg[2:].strip()
+            elif kind in ("完成表", "未完成表") and parse_mai_filter(arg).unmatched:
+                target = "chunithm"
             if page and kind != "分数列表":
                 return
             if arg in ("舞萌", "中二") and kind == "定数表":
@@ -221,29 +217,40 @@ class NlpService:
             elif kind in ("完成表", "未完成表"):
                 route = extra.completion_table_handler(event, self.rt, arg, game=target, unfinished=kind == "未完成表")
             elif kind == "分数列表":
-                route = extra.score_list_handler(event, self.rt, arg + (" " + page if page else ""))
+                route = extra.score_list_handler(event, self.rt, arg + (" " + page if page else ""), game=target)
             elif kind == "有什么歌":
-                route = extra.search_handler(event, self.rt, arg, pick=pick)
+                route = extra.search_handler(event, self.rt, arg, game=target, pick=pick)
             else:
-                route = extra.custom_best_handler(event, self.rt, arg, game=target, size=int(kind[-2:]))
+                route = extra.custom_best_handler(
+                    event, self.rt, arg, game=target, size=int(kind[-2:]), overall=kind == "o30",
+                )
             async for r in route:
                 yield r
             return
 
-        if _ALIAS_QUERY_RE.search(text):
-            if game == "chunithm":
-                async for r in chu_alias_query_handler(event, self.rt.chu_data):
-                    yield r
-            else:
-                async for r in alias_query_handler(event, self.rt.music_data):
-                    yield r
+        query = _ALIAS_QUERY_RE.search(text)
+        match = query or _ALIAS_SEARCH_RE.search(text)
+        if not match:
             return
-
-        if _ALIAS_SEARCH_RE.search(text):
-            if game == "chunithm":
-                async for r in chu_search_alias_handler(event, self.rt.chu_data):
-                    yield r
-            else:
-                async for r in mai_search_alias_handler(event, self.rt.music_data):
-                    yield r
+        key = text[:match.start()].strip()
+        chu = key.startswith("中二")
+        if not key.removeprefix("中二").strip():
             return
+        if not chu:
+            mai = self.rt.music_data
+            if query:
+                key = re.sub(r"^id\s?", "", key)
+                found = any(mai.resolve_music(key))
+            else:
+                found = mai.find_music_by_alias(key) or mai.find_music_by_keyword(key)
+            if not found:
+                mgr = self.rt.chu_data
+                chu = bool(mgr.resolve_song(key) if query else mgr.find_by_keyword(key))
+        if chu:
+            handler = chu_alias_query_handler if query else chu_search_alias_handler
+            data = self.rt.chu_data
+        else:
+            handler = alias_query_handler if query else mai_search_alias_handler
+            data = self.rt.music_data
+        async for result in handler(event, data):
+            yield result

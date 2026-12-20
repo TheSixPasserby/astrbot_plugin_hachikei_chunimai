@@ -14,9 +14,8 @@ def router(n=10):
     info = NS(genre="东方Project", version="", is_new=False)
     songs = [NS(id=i, title="Aa-歌!" if i == 1 else f"Music {i}", level=["14" if i == 1 else "13"],
                 ds=[14 if i == 1 else 13], basic_info=info, charts=[], type="DX") for i in range(1, n+1)]
-    mgr = NS(music_list=songs, guess_data=songs, get_aliases_for_music=lambda i: [f"Alias{i}"])
-    return NlpService(NS(music_data=mgr, is_group_disabled=lambda e: False, is_guess_enabled=lambda e: True,
-                         resolve_game=lambda e: "chunithm"))
+    mgr = NS(guess_manager=NS(is_active=lambda gid: False), music_list=songs, guess_data=songs, get_aliases_for_music=lambda i: [f"Alias{i}"])
+    return NlpService(NS(music_data=mgr, is_group_disabled=lambda e: False, is_guess_enabled=lambda e: True))
 
 
 async def reply(gen):

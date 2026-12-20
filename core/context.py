@@ -118,17 +118,6 @@ class PluginRuntime:
         gid = self.group_id(event)
         return not gid or self.group_store.is_guess_enabled(gid)
 
-    def resolve_game(self, event: AstrMessageEvent) -> str:
-        """解析当前用户的查询游戏。优先级：个人设置 > 群默认 > maimai。"""
-        ukey = self.user_key(event)
-        personal = self.user_store.get_game_mode(ukey)
-        if personal:
-            return personal
-        gid = self.group_id(event)
-        if gid:
-            return self.group_store.get_group_game_mode(gid)
-        return "maimai"
-
     def get_prober(self, event: AstrMessageEvent, game: str) -> str:
         gid = self.group_id(event)
         pref = self.user_store.get_pref(self.user_key(event), f"prober_{game}")
