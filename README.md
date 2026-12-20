@@ -26,7 +26,7 @@
   - 支持曲名、定数、BPM、曲师、谱师、ID、别名、正则（`正则查歌`）、版本（`版本查歌`）、随心配条件搜歌与高清封面获取（`maijacket`）。
   - 内置 `段位表`、`随机段位`、`sjcj` 随机成绩、`roll` 随机选择、`mai什么 [推分]` 与 `秋什么`。
   - 群聊娱乐与实用系统：文字猜歌、FFT 曲绘猜歌、**舞萌开字母**（8 首限时猜曲）。
-- **QQ 官方机器人指令面板自动注册 & 街机扫码同步（`maimai-py==1.6.0`）**
+- **QQ 官方机器人指令面板自动注册 & 街机扫码同步（`maimai-py==1.7.0`）**
   - 启动时自动发现 `qq_official` / `qq_official_webhook` 适配器并幂等同步 20 条常用命令至 OpenAPI v2 `/v2/panels`。
   - 发送 `同步数据 水鱼/落雪` 后 2 分钟内直接发送 `SGWCMAID...` 二维码内容即可同步成绩。
 
@@ -51,7 +51,7 @@
    ```
 3. 重启或重载 AstrBot 插件。
 
-> **关于 `maimai-py==1.6.0`**：二维码同步功能依赖 `maimai-py==1.6.0`（含二进制轮子 `maimai-ffi==0.7.1`）。若当前平台未能安装 `maimai-py`，插件采用惰性加载策略：**仅扫码同步不可用，其余查分、渲染、搜歌、猜歌、牌桌功能全部正常运行。**
+> **关于 `maimai-py==1.7.0`**：二维码同步功能依赖 `maimai-py==1.7.0`（含二进制轮子 `maimai-ffi==0.7.2`，已修复华立 Aime Chime `errorID: 54` 鉴权变更并适配舞萌 DX 2027）。若当前平台未能安装 `maimai-py`，插件采用惰性加载策略：**仅扫码同步不可用，其余查分、渲染、搜歌、猜歌、牌桌功能全部正常运行。**
 
 ---
 
@@ -249,7 +249,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 ├── main.py                   # 插件薄入口（@register、生命周期、116 个 @command 委托路由）
 ├── metadata.yaml             # AstrBot 插件元数据（v0.5.2）
 ├── _conf_schema.json         # 插件配置 Schema（19 项配置）
-├── requirements.txt          # 运行依赖（含 maimai-py==1.6.0）
+├── requirements.txt          # 运行依赖（含 maimai-py==1.7.0）
 ├── core/                     # 基础设施层（零外部业务依赖）
 │   ├── context.py            # PluginRuntime（子系统装配、Token 自动续期、QQ 面板自动同步）
 │   ├── errors.py             # 统一异常体系与中文错误描述
@@ -264,7 +264,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── ds_history.py         # 公开定数快照下载
 │   ├── divingfish.py         # 水鱼查分器 + Yuzuchan 别名 HTTP 客户端
 │   ├── lxns.py               # 落雪查分器 HTTP + OAuth2 客户端（含 ap_bests / recents / score/history）
-│   ├── qr_sync.py            # SGWCMAID 二维码同步服务（maimai-py==1.6.0）
+│   ├── qr_sync.py            # SGWCMAID 二维码同步服务（maimai-py==1.7.0）
 │   ├── cover.py              # 封面与玩家头像/姓名框/背景框并发下载及本地缓存
 │   └── qqbot_panel.py        # QQ 官方机器人 OpenAPI v2 /v2/panels 指令面板客户端
 ├── data/                     # 领域数据与曲库层

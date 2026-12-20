@@ -1,9 +1,10 @@
-"""maimai-py 1.6.0 迁移回归测试。"""
+"""maimai-py 1.7.0 迁移与二维码鉴权回归测试。"""
 
 from __future__ import annotations
 
 import ast
 import importlib
+import importlib.metadata
 import inspect
 import json
 from pathlib import Path
@@ -20,9 +21,15 @@ def _load_qr_sync():
 maimai_py = pytest.importorskip("maimai_py", reason="maimai-py 未安装")
 
 
-def test_requirements_pins_1_6_0():
+def test_requirements_pins_1_7_0():
     req = (_ROOT / "requirements.txt").read_text(encoding="utf-8")
-    assert "maimai-py==1.6.0" in req, req
+    assert "maimai-py==1.7.0" in req, req
+
+
+def test_maimai_ffi_fixes_aime_error_54():
+    ver = importlib.metadata.version("maimai-ffi")
+    parts = tuple(int(p) for p in ver.split(".")[:3])
+    assert parts >= (0, 7, 2), f"maimai-ffi {ver} 过旧，会触发 Aime errorID: 54"
 
 
 def test_no_developer_token_in_source():
@@ -60,13 +67,34 @@ def test_developer_token_removed_upstream():
 
 
 def test_new_exceptions_mapped_without_prior_import():
-    from maimai_py.exceptions import PlayerNotAuthorizedError, RateLimitError
+    from maimai_py.exceptions import AimeServerError, PlayerNotAuthorizedError, RateLimitError
 
     qs = _load_qr_sync()
     svc = qs.QRSyncService(timeout=5)
     assert svc._imports is None
     assert "授权" in svc.describe_error(PlayerNotAuthorizedError("x"))
     assert "超限" in svc.describe_error(RateLimitError("x"))
+    err54 = svc.describe_error(AimeServerError("UnknownError (errorID: 54)"))
+    assert "errorID: 54" in err54 and "升级" in err54
+    err1 = svc.describe_error(AimeServerError("ReaderSetupFail (errorID: 1)"))
+    assert "二维码无效或已过期" in err1 and "ReaderSetupFail" in err1
+
+
+def test_client_falls_back_when_socksio_missing(monkeypatch):
+    qs = _load_qr_sync()
+    svc = qs.QRSyncService(timeout=7)
+    calls = []
+
+    def fake_client(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get("trust_env", True):
+            raise ImportError("Using SOCKS proxy, but the 'socksio' package is not installed.")
+        return object()
+
+    svc._imports = {"MaimaiClient": fake_client}
+    client = svc.client
+    assert client is not None
+    assert calls == [{"timeout": 7}, {"timeout": 7, "trust_env": False}]
 
 
 def test_player_identifier_supports_ref_sub():

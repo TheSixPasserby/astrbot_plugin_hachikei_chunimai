@@ -9,7 +9,7 @@
 - 双查分器后端（**水鱼 DivingFish** + **落雪咖啡屋 Lxns**）：官方高清游戏素材 B50 / AP50 / B40 / R50 / 歌50 / B30 / O30 图表渲染、通用「随心配」组合筛选、高清完成表/未完成表/定数表、底分趋势折线图、单曲 `minfo`、全服统计 `ginfo`、分数线、排行榜、推分建议、段位表/随机段位与个人主题/外观定制
 - 10 维度搜歌（曲名 / 定数 / BPM / 曲师 / 谱师 / ID / 别名 / 正则 / 版本 / 随心配条件搜索）与 3 款群聊猜歌游戏（文字猜歌 + 曲绘裁切猜歌 + 舞萌开字母）
 - 公共别名投票、Yuzuchan WebSocket 别名推送、本地群别称与趣味工具（`roll` / `sjcj` / `秋什么` / `maijacket`）
-- 基于 `maimai-py==1.6.0` 的 `SGWCMAID` 街机二维码同步至水鱼 / 落雪
+- 基于 `maimai-py==1.7.0`（`maimai-ffi==0.7.2`）的 `SGWCMAID` 街机二维码同步至水鱼 / 落雪
 - 基于 QQ OpenAPI v2 `/v2/panels` 的 QQ 官方机器人指令面板自动注册与同步
 
 ---
@@ -111,7 +111,7 @@
 # 1. 全量单元测试（本地无 maimai-py 时 test_qr_sync_migration.py 会自动 skip）
 python -m pytest tests -v
 
-# 2. AstrBot 容器内完整测试（含 maimai-py==1.6.0，不写入容器内缓存与字节码）
+# 2. AstrBot 容器内完整测试（含 maimai-py==1.7.0，不写入容器内缓存与字节码）
 PYTHONDONTWRITEBYTECODE=1 pytest tests -v -o cache_dir=/tmp/pytest_cache
 
 # 3. 全仓库 AST 语法烟测（与 GitHub Actions CI 一致）

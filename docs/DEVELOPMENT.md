@@ -65,7 +65,7 @@ UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pyt
 | | `test_milestone2_ginfo_scoreline_chu.py`, `test_milestone3_dan_ping.py` | 2027 高清 ginfo 卡、双游戏精确分数线、落雪版牌/等级进度、中二四维搜歌、四曲段位卡与 `maiping` |
 | **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、116 个命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
 | | `test_credential_isolation.py` | 锁定 `LxnsAPI` / `MaimaiAPI` 无用户态可变共享凭据 |
-| | `test_qr_sync_migration.py` | 锁定 `maimai-py==1.6.0` OAuth 签名、禁用 `developer_token`、新异常映射（未安装 `maimai-py` 时自动 skip） |
+| | `test_qr_sync_migration.py` | 锁定 `maimai-py==1.7.0` / `maimai-ffi>=0.7.2`、禁用 `developer_token`、Aime `errorID: 54` 异常映射与 SOCKS 代理容错（未安装 `maimai-py` 时自动 skip） |
 | | `test_refactor_regressions.py` | 锁定 `v0.5.0` 修复的 10 个核心 Bug 与英文命令入口 |
 | | `test_api_compliance.py` | 锁定水鱼现代 `/player/record(s)`、版牌映射、落雪 OAuth `expires_in`、`403` 映射、Standard/DX ID 区分 |
 | | `test_qqbot_panel.py` | 锁定 20 条默认面板指令格式/双宽/与 `main.py` 对齐、全 `@command` docstring、`sync_commands` 幂等与管理员权限 |
@@ -99,7 +99,7 @@ UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pyt
 - 流程：安装 `requirements.txt` 与 `pytest` → `python -m pytest tests -q` → 全仓库 `ast.parse` 语法烟测。
 
 ### 3.2 在 AstrBot Docker 容器内运行全量测试
-在已部署 `maimai-py==1.6.0` 的 AstrBot 生产容器中测试，不污染插件源码目录（不留 `__pycache__` 和 `.pytest_cache`）：
+在已部署 `maimai-py==1.7.0` 的 AstrBot 生产容器中测试，不污染插件源码目录（不留 `__pycache__` 和 `.pytest_cache`）：
 
 ```bash
 docker exec \

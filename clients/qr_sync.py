@@ -86,7 +86,7 @@ class QRSyncService:
             from maimai_py import exceptions as maimai_exceptions
         except ImportError as e:
             raise RuntimeError(
-                "缺少 maimai-py 依赖，请安装：pip install maimai-py==1.6.0"
+                "缺少 maimai-py 依赖，请安装：pip install maimai-py==1.7.0"
             ) from e
 
         self._imports = {
@@ -112,7 +112,18 @@ class QRSyncService:
     def client(self) -> Any:
         imports = self._load_imports()
         if self._client is None:
-            self._client = imports["MaimaiClient"](timeout=self._timeout)
+            kwargs: dict[str, Any] = {"timeout": self._timeout}
+            if self._proxy:
+                kwargs["proxy"] = self._proxy
+                kwargs["trust_env"] = False
+            try:
+                self._client = imports["MaimaiClient"](**kwargs)
+            except ImportError as exc:
+                # 宿主环境设置 socks5:// 代理但未装 socksio 时，关闭 trust_env 避免初始化崩溃
+                if "socksio" in str(exc).lower() and kwargs.get("trust_env", True):
+                    self._client = imports["MaimaiClient"](timeout=self._timeout, trust_env=False)
+                else:
+                    raise
         return self._client
 
     def _check_one_time(self, sgid: str) -> bool:
@@ -223,8 +234,19 @@ class QRSyncService:
             imports = self._load_imports()
         except Exception:
             imports = self._imports or {}
+        aime_cls = imports.get("AimeServerError")
+        if aime_cls and isinstance(exc, aime_cls):
+            detail = str(exc).strip()
+            if "errorid: 54" in detail.lower():
+                return (
+                    "华立 Aime 鉴权被拒（errorID: 54），"
+                    "请将 maimai-py / maimai-ffi 升级至最新版本后重试。"
+                )
+            if detail:
+                return f"二维码无效或已过期，请重新获取。（{detail}）"
+            return "二维码无效或已过期，请重新获取。"
+
         checks = (
-            ("AimeServerError", "二维码无效或已过期，请重新获取。"),
             ("TitleServerBlockedError", "舞萌标题服务器拒绝了请求，可能需要配置代理（http_proxy）或稍后再试。"),
             ("TitleServerNetworkError", "舞萌标题服务器网络请求失败，请稍后再试。"),
             ("TitleServerError", "舞萌标题服务器请求失败，请稍后再试。"),

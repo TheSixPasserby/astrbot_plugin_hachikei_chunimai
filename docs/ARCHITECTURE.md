@@ -66,7 +66,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `clients/ds_history.py` | `DSHistoryClient` | 仅在刷新期间下载公开定数数据，退出时关闭 |
 | `clients/divingfish.py` | `MaimaiAPI` | 水鱼现代/传统查分接口（`/player/record`、`/player/records`、`/query/player` 等）+ Yuzuchan 别名/投票 HTTP 接口 |
 | `clients/lxns.py` | `LxnsAPI` | 落雪 maimai & CHUNITHM API + OAuth2 授权码交换/刷新（所有用户接口显式传入 `access_token`，无共享状态） |
-| `clients/qr_sync.py` | `QRSyncService`, `extract_sgid`, `is_valid_sgid`, `sgid_fresh`, `SyncResult` | 基于 `maimai-py==1.6.0` 的 `SGWCMAID` 二维码解析、防重放及上传至水鱼/落雪 |
+| `clients/qr_sync.py` | `QRSyncService`, `extract_sgid`, `is_valid_sgid`, `sgid_fresh`, `SyncResult` | 基于 `maimai-py==1.7.0` 的 `SGWCMAID` 二维码解析、防重放及上传至水鱼/落雪 |
 | `clients/cover.py` | `CoverCache` | 并发封面下载与永久本地缓存（水鱼 5 位补零 `.png`/`.jpg` + 落雪回退），并提供 `get_image_url()` 头像短超时下载与 `avatars/` 缓存 |
 | `clients/qqbot_panel.py` | `QQBotPanelClient`, `PanelCommandItem`, `DEFAULT_QQBOT_COMMANDS`, `display_width` | 对接腾讯 QQ 开放平台 `/v2/panels` 自动创建与幂等更新 20 条常用指令 |
 

@@ -89,7 +89,7 @@
 
 ---
 
-## 3. SGWCMAID 街机二维码同步（`maimai-py==1.6.0`）
+## 3. SGWCMAID 街机二维码同步（`maimai-py==1.7.0` / `maimai-ffi==0.7.2`）
 
 源码：[clients/qr_sync.py](../clients/qr_sync.py) · 流程服务：[commands/sync.py](../commands/sync.py)
 

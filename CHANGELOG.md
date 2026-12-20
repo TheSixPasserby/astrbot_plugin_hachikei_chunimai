@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- 修复 `maimai-py` 扫码同步因 `maimai-ffi 0.7.1` Aime Chime 鉴权过期触发 `AimeServerError: UnknownError (errorID: 54)` 的问题：升级依赖至 `maimai-py==1.7.0`（含 `maimai-ffi==0.7.2` 与舞萌 DX 2027 适配），并在 `clients/qr_sync.py` 增加 `errorID: 54` 精准提示与宿主 SOCKS 环境变量容错。
 - 移除机厅排卡的 6 条命令、群聊报数和本地存储逻辑。街机二维码扫码同步不受影响。
 
 ### Wave 14 · 双游戏查分卡片
