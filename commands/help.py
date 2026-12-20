@@ -113,21 +113,6 @@ HELP_SECTIONS: dict[str, dict] = {
             {"cmd": "roll [选项或上限]", "alias": "帮我选", "desc": "随机选择"},
         ],
     },
-    "arcade": {
-        "emoji": "🏢",
-        "title": "机厅排卡",
-        "commands": [
-            {"cmd": "j", "alias": "排卡", "desc": "本群人数与更新时间"},
-            {"cmd": "排卡管理", "alias": "机厅管理", "desc": "查看管理用法"},
-            {"cmd": "添加机厅 <名称> [别名]", "alias": "arcadeadd", "desc": "登记机厅"},
-            {"cmd": "删除机厅 <名称>", "alias": "arcadedel", "desc": "移除机厅"},
-            {"cmd": "设置机厅别名", "alias": "arcadealias", "desc": "后接机厅名和别名"},
-            {"cmd": "删除机厅别名", "alias": "arcadedelalias", "desc": "后接别名"},
-            {"cmd": "<机厅>几", "alias": "—", "desc": "查询该机厅"},
-            {"cmd": "<机厅><人数>", "alias": "—", "desc": "报数 0 至 99"},
-            {"cmd": "<机厅>+1/-1", "alias": "—", "desc": "也可用 ++ 或 --"},
-        ],
-    },
     "alias": {
         "emoji": "🏷️",
         "title": "别名管理",

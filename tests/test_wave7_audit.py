@@ -28,10 +28,17 @@ def test_command_contract():
         isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "command"
         for d in getattr(f, "decorator_list", [])
     )]
-    assert len(handlers) == 116
+    assert len(handlers) == 110
     for f in handlers:
         assert isinstance(f, ast.AsyncFunctionDef) and any(isinstance(n, ast.Yield) for n in ast.walk(f)), f.name
         assert re.search("[一-龥]", ast.get_docstring(f) or ""), f.name
+
+
+def test_removed_queue_commands():
+    source = (Path(__file__).parents[1] / "main.py").read_text("utf-8")
+    removed = re.compile(r"""机厅|排[卡]|arcade|['"]j['"]""", re.I)
+    assert not removed.search(source)
+    assert not removed.search(str(HELP_SECTIONS))
 
 
 @pytest.mark.parametrize("game", ["maimai", "chunithm"])
@@ -87,9 +94,25 @@ def test_poster_bounds(game, monkeypatch):
         seen.add(text)
         return text
 
+    panels = []
+    draw_panel = poster.draw_frosted_panel
+
+    def record_panel(image, box, **kwargs):
+        panels.append(box)
+        return draw_panel(image, box, **kwargs)
+
+    monkeypatch.setattr(poster, "draw_frosted_panel", record_panel)
     monkeypatch.setattr(poster, "truncate_text", check)
     img = poster.render_help(HELP_SECTIONS, game)
     assert img.width == 1360
+    cards = panels[1:-1]  # 排除页眉和页脚
+    assert len(cards) == len(HELP_SECTIONS) == 7
+    columns = sorted({box[0] for box in cards})
+    assert len(columns) == 2
+    for x in columns:
+        column = [box for box in cards if box[0] == x]
+        assert all(b[1] - a[3] == 20 for a, b in zip(column, column[1:]))
+        assert column[-1][3] == panels[-1][1] - 22
     assert {c["cmd"] for section in HELP_SECTIONS.values() for c in section["commands"]} <= seen
 
 

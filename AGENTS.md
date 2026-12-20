@@ -8,7 +8,7 @@
 `astrbot_plugin_hachikei_chunimai` 是 **AstrBot** 综合音游插件，支持 **maimai DX** 与 **CHUNITHM**：
 - 双查分器后端（**水鱼 DivingFish** + **落雪咖啡屋 Lxns**）：官方高清游戏素材 B50 / AP50 / B40 / R50 / 歌50 / B30 / O30 图表渲染、通用「随心配」组合筛选、高清完成表/未完成表/定数表、底分趋势折线图、单曲 `minfo`、全服统计 `ginfo`、分数线、排行榜、推分建议、段位表/随机段位与个人主题/外观定制
 - 10 维度搜歌（曲名 / 定数 / BPM / 曲师 / 谱师 / ID / 别名 / 正则 / 版本 / 随心配条件搜索）与 3 款群聊猜歌游戏（文字猜歌 + 曲绘裁切猜歌 + 舞萌开字母）
-- 本地群机厅排卡系统（`j` / `排卡管理` / `<机厅>几` / `<机厅><人数>` / `+1`/`-1`）、公共别名投票、Yuzuchan WebSocket 别名推送、本地群别称与趣味工具（`roll` / `sjcj` / `秋什么` / `maijacket`）
+- 公共别名投票、Yuzuchan WebSocket 别名推送、本地群别称与趣味工具（`roll` / `sjcj` / `秋什么` / `maijacket`）
 - 基于 `maimai-py==1.6.0` 的 `SGWCMAID` 街机二维码同步至水鱼 / 落雪
 - 基于 QQ OpenAPI v2 `/v2/panels` 的 QQ 官方机器人指令面板自动注册与同步
 
@@ -48,9 +48,9 @@
 
 | 领域 / 需求 | 目标文件 | 核心类 / 入口函数 |
 |---|---|---|
-| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 114 个 `@command` + `_on_message`） |
+| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 110 个 `@command` + `_on_message`） |
 | 全局运行时 / 凭据解析 | [core/context.py](core/context.py) | `PluginRuntime`, `UserCredentials`, `BIND_HINT` |
-| 用户、群与机厅存储（JSON 原子写） | [core/storage.py](core/storage.py) | `UserStore`, `GroupConfigStore`, `ArcadeStore`, `atomic_write_json` |
+| 用户与群存储（JSON 原子写） | [core/storage.py](core/storage.py) | `UserStore`, `GroupConfigStore`, `atomic_write_json` |
 | 跨平台事件与结果构建 | [core/event.py](core/event.py) | `user_key`, `group_id`, `plain_result`, `markdown_result`, `image_result` |
 | 通用工具 / ID 映射 | [core/utils.py](core/utils.py) | `lxns_id_to_df`, `df_id_to_lxns`, `parse_diff_index`, `make_proxy` |
 | 水鱼 & Yuzuchan 客户端 | [clients/divingfish.py](clients/divingfish.py) | `MaimaiAPI` |
@@ -72,7 +72,7 @@
 | 推分规划与玩家画像 | `commands/prober_ext.py`、`data/rating_planner.py`、`data/player_stats.py`、`render/rating_plan.py`、`render/profile_card.py` | `rating_plan_handler`、`player_profile_handler` 在命令层转换展示数据，末尾加 `文字` 可跳过渲染 |
 | 中二 Over Power | `commands/prober_ext.py`、`data/chu_op.py` | `chu_op_handler`、`analyze_chu_op`，默认按曲，`chuop 按谱面 5` 逐谱统计 |
 | 扩展查分 / 随心配 / 段位 / 趋势 / 封面 | [commands/prober_ext.py](commands/prober_ext.py), [commands/score_common.py](commands/score_common.py) | `mai_b40_handler`, `recent_50_handler`, `custom_best_handler`, `completion_table_handler`, `rating_trend_handler`, `dan_course_handler` |
-| 舞萌开字母 & 群机厅排卡 | [commands/mai_letter.py](commands/mai_letter.py), [commands/arcade.py](commands/arcade.py) | `LetterGameService`, `ArcadeService` |
+| 舞萌开字母 | [commands/mai_letter.py](commands/mai_letter.py) | `LetterGameService` |
 | 帮助菜单（双栏官方主题图文同源） | [commands/help.py](commands/help.py), [render/help.py](render/help.py) | `HELP_SECTIONS`, `build_help_text`, `ADMIN_HELP_TEXT`, `render_help` |
 | 自然语言路由 | [commands/nlp.py](commands/nlp.py) | `NlpService.handle` |
 | 账号 / 外观偏好 / 管理 / 扫码流程 | [commands/account.py](commands/account.py), [commands/admin.py](commands/admin.py), [commands/sync.py](commands/sync.py) | `AccountService`, `AdminService`, `SyncService` |
@@ -105,7 +105,7 @@
 ## 5. 标准验证命令
 
 ```bash
-# 当前含 51 个测试文件、631 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
+# 当前含 51 个测试文件、646 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
 # 1. 全量单元测试（本地无 maimai-py 时 test_qr_sync_migration.py 会自动 skip）
 python -m pytest tests -v
 

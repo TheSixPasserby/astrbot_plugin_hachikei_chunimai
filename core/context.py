@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar
 from .errors import TokenError
 from .event import extract_at_qq, group_id, user_key
 from .logging import get_logger
-from .storage import ArcadeStore, GroupConfigStore, UserStore
+from .storage import GroupConfigStore, UserStore
 
 if TYPE_CHECKING:
     from astrbot.api.event import AstrMessageEvent
@@ -66,7 +66,6 @@ class PluginRuntime:
 
         self.user_store = UserStore(self.data_dir)
         self.group_store = GroupConfigStore(self.data_dir)
-        self.arcade_store = ArcadeStore(self.data_dir)
         self._build_services(self)
 
         self.music_data_ready = False

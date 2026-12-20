@@ -6,7 +6,6 @@ import re
 from typing import TYPE_CHECKING
 
 from ..core.event import group_id, is_group_message, is_self_message
-from .arcade import ArcadeService
 from .mai_letter import LetterGameService
 from .alias import alias_query_handler
 from .chu_score import chu_alias_query_handler, chu_score_line_handler, chu_search_alias_handler
@@ -43,7 +42,6 @@ class NlpService:
     def __init__(self, runtime: PluginRuntime) -> None:
         self.rt = runtime
         self.letter = LetterGameService(runtime)
-        self.arcade = ArcadeService(getattr(runtime, "arcade_store", None))
 
     async def handle(self, event: AstrMessageEvent):
         """路由自然语言消息（不含账号/同步的 pending 监听）。"""
@@ -65,12 +63,6 @@ class NlpService:
                 if action:
                     async for result in self.letter.play(event, *action):
                         yield result
-                    return
-            if self.arcade.store is not None and not (
-                text == "j" and getattr(event, "is_at_or_wake_command", False)
-            ):
-                async for result in self.arcade.try_nlp(event):
-                    yield result
                     return
         # 群聊中先尝试匹配猜歌答案；仅在确实猜中并产出消息时才拦截，未猜中则继续走后续 NLP 规则
         if is_group_message(event):

@@ -6,7 +6,6 @@ import asyncio
 import json
 import os
 import secrets
-import time
 from pathlib import Path
 from typing import Any
 
@@ -307,82 +306,3 @@ class GroupConfigStore:
             data = self._load_dict("prober")
             data[key] = prober
             await self._save_dict("prober", data)
-
-
-class ArcadeStore:
-    """群内机厅名称、别名与最后一次报数。"""
-
-    def __init__(self, data_dir: Path):
-        self._path = data_dir / "arcades.json"
-        self._lock = asyncio.Lock()
-        data = read_json(self._path)
-        self._data = data if isinstance(data, dict) else {}
-
-    def list_arcades(self, gid: str) -> list[dict]:
-        return [dict(row, name=name, aliases=row["aliases"].copy())
-                for name, row in sorted(self._data.get(gid, {}).items())]
-
-    def resolve(self, gid: str, query: str) -> tuple[str, dict] | None:
-        key = query.strip().casefold()
-        for name, row in self._data.get(gid, {}).items():
-            if any(key == s.casefold() for s in [name, *row["aliases"]]):
-                return name, row
-        return None
-
-    async def add_arcade(self, gid: str, name: str, aliases: list[str] | None = None) -> tuple[bool, str]:
-        name = name.strip()
-        names = [name, *(a.strip() for a in aliases or [])]
-        async with self._lock:
-            if not all(names) or len(set(map(str.casefold, names))) != len(names) or any(
-                self.resolve(gid, n) for n in names
-            ):
-                return False, "名称或别名为空、重复或已被占用。"
-            self._data.setdefault(gid, {})[name] = dict(aliases=names[1:], count=0, updated_at=0.0, updated_by="")
-            await async_write_json(self._path, self._data)
-            return True, f"已添加机厅 {name}"
-
-    async def remove_arcade(self, gid: str, name_or_alias: str) -> tuple[bool, str]:
-        async with self._lock:
-            if not (found := self.resolve(gid, name_or_alias)):
-                return False, "未找到机厅。"
-            del self._data[gid][found[0]]
-            await async_write_json(self._path, self._data)
-            return True, f"已删除机厅 {found[0]}"
-
-    async def add_alias(self, gid: str, arcade_name: str, alias: str) -> tuple[bool, str]:
-        alias = alias.strip()
-        async with self._lock:
-            if not (found := self.resolve(gid, arcade_name)):
-                return False, "未找到机厅。"
-            if not alias or self.resolve(gid, alias):
-                return False, "别名为空或已被占用。"
-            found[1]["aliases"].append(alias)
-            await async_write_json(self._path, self._data)
-            return True, f"已为 {found[0]} 添加别名 {alias}"
-
-    async def remove_alias(self, gid: str, alias: str, arcade_name: str | None = None) -> tuple[bool, str]:
-        async with self._lock:
-            found = self.resolve(gid, arcade_name or alias)
-            if found:
-                for a in found[1]["aliases"]:
-                    if a.casefold() == alias.strip().casefold():
-                        found[1]["aliases"].remove(a)
-                        await async_write_json(self._path, self._data)
-                        return True, f"已删除 {found[0]} 的别名 {a}"
-            return False, "未找到该别名。"
-
-    async def _update(self, gid, query, value, updated_by, relative):
-        async with self._lock:
-            if not (found := self.resolve(gid, query)):
-                return None
-            name, row = found
-            count = max(0, min(99, value + (row["count"] if relative else 0)))
-            row.update(count=count, updated_at=time.time(), updated_by=updated_by)
-            await async_write_json(self._path, self._data)
-            return name, count
-
-    async def set_count(self, gid: str, name_or_alias: str, count: int, updated_by: str = "") -> tuple[str, int] | None:
-        return await self._update(gid, name_or_alias, count, updated_by, False)
-
-    async def delta_count(self, gid: str, name_or_alias: str, delta: int, updated_by: str = "") -> tuple[str, int] | None:
-        return await self._update(gid, name_or_alias, delta, updated_by, True)

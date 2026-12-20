@@ -15,20 +15,31 @@ def render_help(sections: dict, current_game: str = "maimai",
     dark = current_game == "chunithm"
     w = 1360
     row_h = 36
-    # 先将较高的卡片分给较短列，再按帮助文本中的顺序排版。
+    # 记录每种可达列高，选择最接近总高度一半的组合，保持列内原顺序。
     groups = list(sections.values())
     heights = [106 + row_h * len(section["commands"]) for section in groups]
-    loads = [0, 0]
-    sides = {}
-    for i in sorted(range(len(groups)), key=heights.__getitem__, reverse=True):
-        side = loads.index(min(loads))
-        sides[i] = side
-        loads[side] += heights[i] + 20
+    choices = {0: ()}
+    for i, height in enumerate(heights):
+        for total, indices in list(choices.items()):
+            choices.setdefault(total + height + 20, indices + (i,))
+    half = max(choices) / 2
+    subset = choices[min(choices, key=lambda total: abs(total - half))]
+    sides = [int((i in subset) != (0 in subset)) for i in range(len(groups))]
+    # 将剩余的半行左右高差均分到较短列的卡片底边。
+    loads = [sum(h + 20 for h, side in zip(heights, sides) if side == col) for col in (0, 1)]
+    short = loads.index(min(loads))
+    extra = max(loads) - min(loads)
+    remaining = sides.count(short)
     columns = [286, 286]
     cards = []
     for index, section in enumerate(groups):
         col = sides[index]
         height = heights[index]
+        if col == short:
+            padding = extra // remaining
+            height += padding
+            extra -= padding
+            remaining -= 1
         cards.append((32 + col * 658, columns[col], height, index, section))
         columns[col] += height + 20
     h = max(columns) + 88

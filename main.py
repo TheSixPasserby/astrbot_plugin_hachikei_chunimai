@@ -1123,54 +1123,6 @@ class MaiChuPlugin(Star):
         async for result in self.nlp.letter.play(event, "stop"):
             yield result
 
-    @command("j", alias={"机厅人数", "排卡", "机厅列表"})
-    async def _j(self, event: AstrMessageEvent):
-        """查询本群机厅人数。"""
-        if self.rt.is_group_disabled(event):
-            return
-        async for result in self.nlp.arcade.query(event):
-            yield result
-
-    @command("排卡管理", alias={"机厅管理"})
-    async def _arcade_manage(self, event: AstrMessageEvent):
-        """管理本群机厅与别名。"""
-        if self.rt.is_group_disabled(event):
-            return
-        async for result in self.nlp.arcade.manage(event):
-            yield result
-
-    @command("arcadeadd", alias={"添加机厅"})
-    async def _arcadeadd(self, event: AstrMessageEvent):
-        """添加群机厅。"""
-        if self.rt.is_group_disabled(event):
-            return
-        async for result in self.nlp.arcade.manage(event, "添加机厅"):
-            yield result
-
-    @command("arcadedel", alias={"删除机厅"})
-    async def _arcadedel(self, event: AstrMessageEvent):
-        """删除群机厅。"""
-        if self.rt.is_group_disabled(event):
-            return
-        async for result in self.nlp.arcade.manage(event, "删除机厅"):
-            yield result
-
-    @command("arcadealias", alias={"设置机厅别名"})
-    async def _arcadealias(self, event: AstrMessageEvent):
-        """添加机厅别名。"""
-        if self.rt.is_group_disabled(event):
-            return
-        async for result in self.nlp.arcade.manage(event, "添加别名"):
-            yield result
-
-    @command("arcadedelalias", alias={"删除机厅别名"})
-    async def _arcadedelalias(self, event: AstrMessageEvent):
-        """删除机厅别名。"""
-        if self.rt.is_group_disabled(event):
-            return
-        async for result in self.nlp.arcade.manage(event, "删除别名"):
-            yield result
-
     # --- 同步数据 ---
 
     @command("syncdata", alias={"同步数据"})

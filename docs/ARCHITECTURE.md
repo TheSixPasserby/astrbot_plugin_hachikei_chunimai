@@ -10,10 +10,10 @@
 项目采用严格有向无环图（DAG）六层分层架构，**仅允许上层导入同层（同包工具）或更底层模块，禁止任何底层反向导入上层**：
 
 ```text
-main.py      (AstrBot 装饰器入口：@register、生命周期、114 个 @command 薄路由、_on_message)
+main.py      (AstrBot 装饰器入口：@register、生命周期、110 个 @command 薄路由、_on_message)
    │
    ▼
-commands/    (命令业务服务、参数解析、扩展查分、开字母、排卡、自然语言 NlpService、帮助数据源)
+commands/    (命令业务服务、参数解析、扩展查分、开字母、自然语言 NlpService、帮助数据源)
    │
    ├──▶ render/   (Pillow + NumPy 官方高清游戏素材渲染：B50、B30、O30、完成表/定数表、趋势图、双栏帮助海报)
    │
@@ -43,7 +43,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 ## 2. 全模块职责清单（五个子包共 56 个源码模块，不含 `__init__.py`）
 
 ### 入口层
-- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、114 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
+- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、110 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
 
 ### 基础设施层 `core/`
 | 模块 | 核心导出 | 职责说明 |
@@ -54,7 +54,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `core/utils.py` | `lxns_id_to_df`, `df_id_to_lxns`, `parse_diff_index`, `parse_range`, `fmt_fc`, `fmt_rate`, `make_proxy`, `now_cn` | 无状态纯函数工具集合 |
 | `core/event.py` | `user_key`, `group_id`, `is_group_message`, `is_self_message`, `extract_at_qq`, `get_platform_adapter_name`, `plain_result`, `markdown_result`, `image_result` | 跨 OneBot / QQ 官方 / KOOK 的事件提取（含 `group_openid`/`channel_id` 回退）与结果构造 |
 | `core/http.py` | `BaseHTTPClient` | 统一复用 `aiohttp.ClientSession`、透传 `http_proxy`、`trust_env` 及 `_read_json()` 容错 |
-| `core/storage.py` | `UserStore`, `GroupConfigStore`, `ArcadeStore`, `atomic_write_json`, `read_json` | 基于异步锁与临时文件原子替换的用户偏好、群配置与本地群机厅排卡持久化存储（支持 UTF-8 BOM） |
+| `core/storage.py` | `UserStore`, `GroupConfigStore`, `atomic_write_json`, `read_json` | 基于异步锁与临时文件原子替换的用户偏好与群配置持久化存储（支持 UTF-8 BOM） |
 | `core/pending.py` | `PendingManager[T]` | 管理带超时的交互等待会话（`绑定水鱼` / `同步数据`），重入取消旧超时任务 |
 | `core/context.py` | `PluginRuntime`, `UserCredentials`, `BIND_HINT` | 组装全部客户端/存储/曲库/封面缓存，管理落雪 OAuth per-user 锁自动续期、QQ 官Bot 凭据发现与面板同步 |
 
@@ -115,12 +115,11 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `commands/account.py` | `AccountService` | `绑定QQ` / `unbindqq` / `binddf` / `unbinddf` / `bindlxns` / `unbindlxns` / `account` / `设置头像/牌子/背景框/主题/查分器` |
 | `commands/admin.py` | `AdminService` | `switchprober`、`插件状态`、`gametoggle`、`maiguesstoggle`、`switchalias`、`maiupdate`、`qqpanel` |
 | `commands/sync.py` | `SyncService` | `syncdata` 2 分钟待机接收 `SGWCMAID` 二维码并调用 `QRSyncService` 同步 |
-| `commands/nlp.py` | `NlpService` | 统一管理无前缀自然语言路由（猜歌/开字母、机厅排卡、随心配/完成表/定数表/分数列表、分数计算、运势、别名等） |
+| `commands/nlp.py` | `NlpService` | 统一管理无前缀自然语言路由（猜歌/开字母、随心配/完成表/定数表/分数列表、分数计算、运势、别名等） |
 | `commands/score_common.py` | `resolve_lxns_player`, `fetch_mai_all_scores`, `fetch_chu_all_scores`, `prefetch_covers`, `render_image_async` | 落雪/水鱼全量成绩拉取、玩家在线素材拉取、封面并发预取与非阻塞线程池渲染包装 |
 | `commands/prober_ext.py` | `rating_plan_handler`, `player_profile_handler`, `chu_op_handler` | 推分规划与个人分析支持文字模式及渲染失败回退，OP 直接返回文字 |
 | `commands/prober_ext.py` | `collection_handler`, `plate_info_handler`, `ds_history_handler`, `fit_ds_handler`, `mai_b40_handler`, `recent_50_handler`, `song_50_handler`, `custom_best_handler`, `score_list_handler`, `completion_table_handler`, `chu_ds_table_handler`, `rating_trend_handler`, `random_score_handler`, `dan_course_handler`, `random_dan_handler`, `mai_jacket_handler`, `search_handler` | B40 / R50 / 歌50 / 随心配 / 分数列表 / 完成表与定数表 / 底分趋势 / 段位表与随机段位 / 封面快查 / 正则与版本搜歌 |
 | `commands/mai_letter.py` | `LetterGameService` | 舞萌开字母群聊 8 曲限时猜谜游戏（基于 `PendingManager` 统一超时与退出回收） |
-| `commands/arcade.py` | `ArcadeService` | 本地群机厅排卡管理（`j` / `排卡管理` / 自然语言报数） |
 | `commands/mai_score.py` | `mai_b50_handler`, `lxns_mai_b50_handler`, `mai_minfo_handler`, `lxns_mai_minfo_handler`, `mai_ginfo_handler`, `mai_score_line_handler`, `mai_score_calc_handler`, `mai_ranking_handler`, `mai_my_ranking_handler` | maimai 查分渲染与 Markdown 回退（自动填充 `max_dx_score` 与并发拉取头像/姓名框/背景框） |
 | `commands/chu_score.py` | `chu_b30_handler`, `chu_minfo_handler`, `chu_search_handler`, `chu_id_handler`, `chu_alias_query_handler`, `chu_search_alias_handler` | CHUNITHM 查分与搜歌业务（并发拉取在线角色头像与姓名框） |
 | `commands/mai_search.py` | `mai_search_*_handler`, `mai_query_by_id_handler` | 舞萌多维度搜歌 |
@@ -190,7 +189,6 @@ MaiChuPlugin.terminate()
 ├── disabled_guess.json        # 猜歌开关
 ├── disabled_alias_push.json   # 别名推送开关
 ├── alias_push_sessions.json   # 别名推送会话
-├── arcades.json               # 群机厅排卡配置与人数状态（按群隔离）
 ├── chunithm/
 │   ├── songs.json             # CHUNITHM 曲库与定数
 │   ├── aliases.json           # 中二别名

@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.10-22c55e.svg)](requirements.txt)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b.svg)](README.md#许可)
 
-适用于 **AstrBot** 的 **maimai DX（舞萌 DX）& CHUNITHM（中二节奏）** 综合插件：支持水鱼（DivingFish）与落雪（Lxns）双查分器、官方高清游戏素材 B50 / AP50 / B40 / R50 / 歌50 / B30 / O30 与双栏主题帮助图渲染、通用「随心配」组合筛选、高清曲绘完成表/未完成表/定数表与底分趋势折线图、10 维搜歌、猜歌与舞萌开字母、群机厅排卡、公共/本地别名管理、`SGWCMAID` 街机二维码同步，以及 **QQ 官方机器人指令面板自动注册**。
+适用于 **AstrBot** 的 **maimai DX（舞萌 DX）& CHUNITHM（中二节奏）** 综合插件：支持水鱼（DivingFish）与落雪（Lxns）双查分器、官方高清游戏素材 B50 / AP50 / B40 / R50 / 歌50 / B30 / O30 与双栏主题帮助图渲染、通用「随心配」组合筛选、高清曲绘完成表/未完成表/定数表与底分趋势折线图、10 维搜歌、猜歌与舞萌开字母、公共/本地别名管理、`SGWCMAID` 街机二维码同步，以及 **QQ 官方机器人指令面板自动注册**。
 
 ---
 
@@ -22,10 +22,10 @@
 - **通用「随心配」筛选、高清完成表/定数表与底分趋势图**
   - 支持舞萌与中二双游戏自由组合分类、全版本代号（含 2026 彩/镜/丸/环/圆/魔及 CHUNITHM AIR~X-VERSE）、谱师、难度、等级/定数、成绩状态（`寸`/`锁`/`名刀`/`理论`/`大将`/`将`/`极`/`神`/`舞舞`/`霸`/`1~5星`/`牛逼`/`越级`/`纯X`/`仅X`）及 `理想`/`拟合`/`随机`/`全`/`含new` 修饰符。
   - 可直接生成高清曲绘 **完成表**（`<条件>完成表` / `中二进度表`）、**未完成表**（`<条件>未完成表`）、**定数表**（`<条件>定数表` / `中二定数表`）与 **底分趋势折线图**（`trend` / `底分趋势`）。
-- **多维搜歌、段位工具、群聊小游戏与机厅排卡**
+- **多维搜歌、段位工具、群聊小游戏**
   - 支持曲名、定数、BPM、曲师、谱师、ID、别名、正则（`正则查歌`）、版本（`版本查歌`）、随心配条件搜歌与高清封面获取（`maijacket`）。
   - 内置 `段位表`、`随机段位`、`sjcj` 随机成绩、`roll` 随机选择、`mai什么 [推分]` 与 `秋什么`。
-  - 群聊娱乐与实用系统：文字猜歌、FFT 曲绘猜歌、**舞萌开字母**（8 首限时猜曲）以及 **本地群机厅排卡**（`j` / `排卡管理` / `<机厅>几` / `<机厅><人数>` / `+1` / `-1`）。
+  - 群聊娱乐与实用系统：文字猜歌、FFT 曲绘猜歌、**舞萌开字母**（8 首限时猜曲）。
 - **QQ 官方机器人指令面板自动注册 & 街机扫码同步（`maimai-py==1.6.0`）**
   - 启动时自动发现 `qq_official` / `qq_official_webhook` 适配器并幂等同步 20 条常用命令至 OpenAPI v2 `/v2/panels`。
   - 发送 `同步数据 水鱼/落雪` 后 2 分钟内直接发送 `SGWCMAID...` 二维码内容即可同步成绩。
@@ -171,7 +171,7 @@
 | `regexsearch` / `versearch` / `filtersearch` | `正则查歌`, `版本查歌`, `条件搜索` | 正则匹配曲名、按版本检索或使用随心配条件搜歌（支持 `<条件>有什么歌`） |
 | `maijacket` | `封面`, `获取封面` | `maijacket <ID/歌名/别名>` — 获取高清歌曲封面与谱面/谱师信息 |
 
-### 牌桌、段位、小游戏、机厅排卡、别名与管理
+### 牌桌、段位、小游戏、别名与管理
 
 | 主命令 | 别名 | 用法与说明 |
 |---|---|---|
@@ -184,7 +184,6 @@
 | `maiguess` / `maiguesspic` / `maiguessreset` | `猜歌`, `猜曲绘`, `重置猜歌` | 群聊文字猜歌、曲绘裁切猜歌与重置 |
 | `mailetter` / `openletter` / `opensong` / `letterstop` | `舞萌开字母`, `开字母`, `开歌`, `不玩了` | 群聊 8 曲限时开字母猜歌（支持附带随心配条件开局） |
 | `roll` / `chuwhat` | `帮我选`, `秋什么` | 随机选择或抽随机数 / 中二节奏随机选曲（舞萌支持 `mai什么 推分`） |
-| `j` / `排卡管理` | `机厅人数`, `排卡`, `添加机厅`, `删除机厅`, `设置机厅别名`, `删除机厅别名` | 群本地机厅排卡管理与查询（自然语言支持 `<机厅>几`、`<机厅><人数>`、`<机厅>+1/-1`） |
 | `aliasadd` | `添加别名`, `增加别名`, `增添别名`, `添加别称` | `添加别名 <歌曲> <别名>` — 向公共别名库发起投票 |
 | `aliaslocal` | `添加本地别名`, `添加本地别称` | `添加本地别名 <歌曲> <别名>` — 添加仅本地插件生效的别称 |
 | `aliasvote` | `同意别名`, `同意别称` | `同意别名 <投票ID>` — 为待审核别名投票 |
@@ -202,7 +201,6 @@
 
 无需命令前缀、无需唤醒（受群聊开关控制）直接发送文本即可触发：
 - 随心配与图表：`<条件>50` / `<条件>b50` / `<条件>b40` / `<条件>b30` / `<条件>o30`、`<条件>分数列表 [页码]`、`<条件>完成表` / `<条件>未完成表`、`<条件>定数表`、`<条件>有什么歌`
-- 群机厅排卡：`j`、`<机厅名/别名>几`、`<机厅名/别名><人数>`、`<机厅名/别名>+1` / `-1` / `++` / `--`
 - 舞萌开字母进行中：`开字母 <字符>`、`开歌 <序号> <歌名/别名/ID>`、`不玩了`
 - 分数计算与分数线：`<定数>的<达成率>是多少分`（如 `14.2的100.5是多少分`）、`分数线 <目标%> <歌曲> [难度]`
 - 别名反查 / 查询：`<别名>是什么歌`、`<别名>是啥歌`、`<歌曲>有什么别名`。优先查舞萌，未命中时查中二。加 `中二` 前缀可直接查中二
@@ -241,7 +239,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 ├── README.md                 # 用户手册、配置说明与命令总览
 ├── CHANGELOG.md              # 版本变更日志
 ├── __init__.py               # 为 PluginRuntime 注入服务工厂
-├── main.py                   # 插件薄入口（@register、生命周期、114 个 @command 委托路由）
+├── main.py                   # 插件薄入口（@register、生命周期、110 个 @command 委托路由）
 ├── metadata.yaml             # AstrBot 插件元数据（v0.5.2）
 ├── _conf_schema.json         # 插件配置 Schema（19 项配置）
 ├── requirements.txt          # 运行依赖（含 maimai-py==1.6.0）
@@ -253,7 +251,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── logging.py            # 统一日志封装（AstrBot / 标准库双兼容）
 │   ├── models.py             # Pydantic 数据模型
 │   ├── pending.py            # PendingManager[T] 限时交互状态管理器
-│   ├── storage.py            # UserStore / GroupConfigStore / ArcadeStore（JSON 原子读写）
+│   ├── storage.py            # UserStore / GroupConfigStore（JSON 原子读写）
 │   └── utils.py              # 纯工具函数（ID 映射、难度/范围解析、评级格式化）
 ├── clients/                  # 外部服务客户端层
 │   ├── ds_history.py         # 公开定数快照下载
@@ -297,12 +295,12 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── collections.py / plate_catalog.py / song_card.py
 │   ├── account.py / admin.py / sync.py / nlp.py / score_common.py
 │   ├── mai_score.py / mai_search.py / mai_table.py / mai_guess.py / mai_letter.py
-│   └── chu_score.py / prober_ext.py / arcade.py / alias.py / fun.py / help.py
+│   └── chu_score.py / prober_ext.py / alias.py / fun.py / help.py
 ├── docs/                     # 架构、接口协议与开发运维文档
 │   ├── ARCHITECTURE.md
 │   ├── API_AND_INTEGRATIONS.md
 │   └── DEVELOPMENT.md
-├── tests/                    # 51 个测试文件（631 项测试）与共享夹具
+├── tests/                    # 51 个测试文件（646 项测试）与共享夹具
 └── tools/                    # 离线渲染预览脚本（preview_b50/b30/extra/help/render）
 ```
 
