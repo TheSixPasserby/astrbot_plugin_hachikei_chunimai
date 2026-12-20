@@ -103,8 +103,12 @@ def _difficulty(index: int, level_label: str, dark: bool) -> tuple[str, str]:
     if not 0 <= index < len(names):
         return level_label or "?", colors[-1]
     diff = names[index]
-    if level_label and level_label.casefold() != diff.casefold():
-        diff += f" {level_label}"
+    if level_label:
+        folded = level_label.casefold()
+        if folded.startswith(diff.casefold()):
+            diff = level_label
+        else:
+            diff += f" {level_label}"
     return diff, colors[index]
 
 
@@ -191,7 +195,9 @@ def render_scoreline_card(data: ScorelineCardData, cover: Image.Image | None = N
     ):
         draw.rounded_rectangle((left, 163, right, 223), 16, fill=tint)
         label(left + 15, 193, caption, 18, muted)
-        label(right - 14, 193, value or "—", 30, accent, width=right-left-108,
+        val = value or "—"
+        val_size = 24 if len(val) > 13 else 30
+        label(right - 14, 193, val, val_size, accent, width=right - left - 96,
               anchor="rm", number=True)
 
     # 物量按调用方顺序布局，零物量也正常显示。
