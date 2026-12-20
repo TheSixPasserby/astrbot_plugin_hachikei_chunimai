@@ -50,19 +50,20 @@ UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pyt
 
 ---
 
-## 2. 完整测试套件索引（51 个测试文件，646 项测试）
+## 2. 完整测试套件索引（58 个测试文件，780 项测试）
 
 共享夹具：[tests/conftest.py](../tests/conftest.py) — 自动将仓库根路径注册为包 `astrbot_plugin_hachikei_chunimai`，确保无论工作目录名称如何都能隔离稳定运行。
 
 | 分类 | 测试文件 | 核心验证内容 |
 |---|---|---|
 | **推分规划** | `test_rating_planner.py`, `test_rating_planner_cmd.py`, `test_render_rating_plan.py` | 规划、双游戏 NLP、封面失败、路线卡与文字回退 |
+| **Wave 14 图文命令** | `test_wave14_wiring.py` | 对比、清牌路线、底分分析、OP 和双游戏分数线的图片编码、文字回退、用法与注册。运行 `tools/preview_extra.py` 在 `/tmp` 生成 9 张新增预览 |
 | **玩家画像与 OP** | `test_chu_op.py`, `test_player_stats.py`, `test_swarm_commands.py` | 按曲与按谱面统计、画像数据、命令注册与图文输出 |
 | **全曲分表与固定路由** | `test_chu_o30_and_no_switch.py` | `b50` 固定舞萌，`b30`、`o30` 固定中二。覆盖全曲排名、接口回退、单分区渲染、别名和帮助主题 |
-| **双主题与新命令** | `test_wave7_audit.py` | 110 个命令的异步生成器与中文说明、图鉴分页、双主题文字边界、JP 色标、NLP 误触与客户端回收 |
+| **双主题与新命令** | `test_wave7_audit.py` | 116 个命令的异步生成器与中文说明、图鉴分页、双主题文字边界、JP 色标、NLP 误触与客户端回收 |
 | | `test_ds_history.py`, `test_plates.py`, `test_song_card_and_ext.py`, `test_wave8_rise_plate.py` | 快照刷新及回退、日服表、牌子与称号、单曲卡、头像、拟合定数、中二 B50/推分与版牌进度卡 |
 | | `test_milestone2_ginfo_scoreline_chu.py`, `test_milestone3_dan_ping.py` | 2027 高清 ginfo 卡、双游戏精确分数线、落雪版牌/等级进度、中二四维搜歌、四曲段位卡与 `maiping` |
-| **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、110 个命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
+| **架构与回归守护** | `test_plugin_load.py` | `MaiChuPlugin` 实例化、`self.*` 属性解析、116 个命令注册完整、`metadata.yaml` 与 `main.py` 版本一致（兼容真实 AstrBot 与 Stub） |
 | | `test_credential_isolation.py` | 锁定 `LxnsAPI` / `MaimaiAPI` 无用户态可变共享凭据 |
 | | `test_qr_sync_migration.py` | 锁定 `maimai-py==1.6.0` OAuth 签名、禁用 `developer_token`、新异常映射（未安装 `maimai-py` 时自动 skip） |
 | | `test_refactor_regressions.py` | 锁定 `v0.5.0` 修复的 10 个核心 Bug 与英文命令入口 |

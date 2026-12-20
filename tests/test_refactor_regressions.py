@@ -187,7 +187,7 @@ def test_scoreline_english_command_and_zero_notes_guard(tmp_path):
 
     mgr.music_list.clear()
     mgr.music_list.append(_sample_music("10123", "正常曲目", zero_notes=False))
-    out_ok = asyncio.run(_collect(mai_score_line_handler(_FakeEvent("mailine 100.0% 10123 紫"), mgr)))
+    out_ok = asyncio.run(_collect(mai_score_line_handler(_FakeEvent("mailine 100.0% 10123 紫 文字"), mgr)))
     assert out_ok and "允许 TAP GREAT" in out_ok[0]
 
 

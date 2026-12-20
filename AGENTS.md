@@ -48,7 +48,7 @@
 
 | 领域 / 需求 | 目标文件 | 核心类 / 入口函数 |
 |---|---|---|
-| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 110 个 `@command` + `_on_message`） |
+| 插件入口 / 命令注册 | [main.py](main.py) | `MaiChuPlugin`（`@register` + 116 个 `@command` + `_on_message`） |
 | 全局运行时 / 凭据解析 | [core/context.py](core/context.py) | `PluginRuntime`, `UserCredentials`, `BIND_HINT` |
 | 用户与群存储（JSON 原子写） | [core/storage.py](core/storage.py) | `UserStore`, `GroupConfigStore`, `atomic_write_json` |
 | 跨平台事件与结果构建 | [core/event.py](core/event.py) | `user_key`, `group_id`, `plain_result`, `markdown_result`, `image_result` |
@@ -70,6 +70,8 @@
 | B30 / O30 / 共享画布（CHUNITHM X-VERSE-X） | [render/b30.py](render/b30.py), [render/canvas.py](render/canvas.py) | `render_b30`, `B30PlayerMeta`, `draw_ambient_card_base` |
 | 高清完成表 / 未完成表 / 定数表 / 趋势图 | [render/completion.py](render/completion.py), [render/trend.py](render/trend.py) | `render_completion_table`, `CompletionItem`, `render_rating_trend`, `TrendPoint` |
 | 推分规划与玩家画像 | `commands/prober_ext.py`、`data/rating_planner.py`、`data/player_stats.py`、`render/rating_plan.py`、`render/profile_card.py` | `rating_plan_handler`、`player_profile_handler` 在命令层转换展示数据，末尾加 `文字` 可跳过渲染 |
+| 双游戏对比、清牌路线与底分分析 | `commands/prober_ext.py`、`data/player_compare.py`、`data/plate_roadmap.py`、`data/b50_analysis.py` | `player_compare_handler`、`plate_roadmap_handler`、`best_analysis_handler`，图文路由见 `tests/test_wave14_wiring.py` |
+| 双游戏分数线 | `commands/mai_score.py`、`commands/chu_score.py`、`render/scoreline_card.py` | 两种输出共用原有加权计算 |
 | 中二 Over Power | `commands/prober_ext.py`、`data/chu_op.py` | `chu_op_handler`、`analyze_chu_op`，默认按曲，`chuop 按谱面 5` 逐谱统计 |
 | 扩展查分 / 随心配 / 段位 / 趋势 / 封面 | [commands/prober_ext.py](commands/prober_ext.py), [commands/score_common.py](commands/score_common.py) | `mai_b40_handler`, `recent_50_handler`, `custom_best_handler`, `completion_table_handler`, `rating_trend_handler`, `dan_course_handler` |
 | 舞萌开字母 | [commands/mai_letter.py](commands/mai_letter.py) | `LetterGameService` |
@@ -105,7 +107,7 @@
 ## 5. 标准验证命令
 
 ```bash
-# 当前含 51 个测试文件、646 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
+# 当前含 58 个测试文件、780 项测试。双主题排版与路由边界见 tests/test_wave7_audit.py
 # 1. 全量单元测试（本地无 maimai-py 时 test_qr_sync_migration.py 会自动 skip）
 python -m pytest tests -v
 

@@ -23,6 +23,8 @@ from ..data.chu_data import (
 )
 from ..data.unified import UnifiedScore, chu_rating, from_chunithm
 from ..render.b30 import B30PlayerMeta, render_b30
+from ..render.scoreline_card import ScorelineCardData, ScorelineItem, render_scoreline_card
+from .score_common import _split_text_flag, optional_jacket
 from .score_common import enrich_score, fetch_avatar, fetch_player_asset, prefetch_covers, render_image_async, resolve_lxns_player
 
 from .song_card import song_picture
@@ -520,11 +522,12 @@ async def chu_search_alias_handler(
 async def chu_score_line_handler(
     event: AstrMessageEvent,
     data_mgr: ChuDataManager,
+    cover_cache: CoverCache | None = None,
     **_: Any,
 ):
     """CHUNITHM 分数线计算（支持分数与 SSS+/SSS 等评级简写）。"""
     try:
-        text = event.get_message_str().strip().lstrip("/")
+        text, text_only = _split_text_flag(event.get_message_str().strip().lstrip("/"))
         m = _CHU_SCORELINE_RE.match(text)
         if not m:
             yield plain_result(
@@ -577,6 +580,25 @@ async def chu_score_line_handler(
         lv = diff.get("level", "?")
         ds = diff.get("level_value")
         ds_text = f" / {float(ds):.1f}" if ds is not None else ""
+        if not text_only:
+            rows = tuple(
+                ScorelineItem(key.upper(), f"≤ {calc['max_' + key]}", f"-{calc[key + '_loss']:.1f}", accent)
+                for key, accent in (("justice", "great"), ("attack", "good"), ("miss", "miss"))
+            )
+            stats = tuple((k.upper(), int(notes[k] or 0)) for k in ("tap", "hold", "slide", "air", "flick")
+                          if k in notes)
+            card = ScorelineCardData(
+                game="chunithm", music_id=song.id, title=song.title, chart_type="",
+                level_index=diff_idx, level_label=str(lv), ds=float(ds or 0),
+                target_label=f"{target:,}", budget_label=f"{calc['gap']:,} 分",
+                note_stats=(("TOTAL", total_notes),) + stats, rows=rows,
+                tips=("1 ATTACK = 51 JUSTICE，1 MISS = 101 JUSTICE。", "每行独立计算，混合判定共用容错空间。"),
+            )
+            cover = await optional_jacket(cover_cache, song.id)
+            pic = await render_image_async(render_scoreline_card, card, cover, label="中二分数线卡")
+            if pic:
+                yield image_result(event, pic)
+                return
         yield plain_result(
             event,
             f"🎵 {song.title} [{CHU_DIFF_LABELS[diff_idx]}]（{lv}{ds_text}）\n"

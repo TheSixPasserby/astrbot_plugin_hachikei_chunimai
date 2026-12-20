@@ -48,7 +48,12 @@ def query(monkeypatch):
 def test_op(query, monkeypatch, text, best, n, count):
     spy = Mock(wraps=ext.analyze_chu_op)
     monkeypatch.setattr(ext, "analyze_chu_op", spy)
-    result = query(text)
+    assert query(text) == "pic"
+    fn, card, covers, avatar = ext.render_image_async.await_args.args
+    assert fn is ext.render_chu_op_card and avatar == "avatar" and covers == {}
+    assert card.mode_label == ("按曲最佳" if best else "按谱面")
+    result = query(text + " 文字")
+    ext.render_image_async.assert_awaited_once()
     assert "Tester 的 CHUNITHM Over Power" in result and f"已玩 / 收录：{count}" in result
     assert spy.call_args.kwargs == dict(per_song_best=best, top_n=n)
 

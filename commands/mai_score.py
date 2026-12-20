@@ -25,6 +25,8 @@ from ..data.unified import from_divingfish_chart, from_lxns_maimai
 from ..render.b50 import B50PlayerMeta, render_b50
 from ..render.ginfo import GinfoCardData, render_ginfo_card
 from ..render.image_utils import image_to_base64, pie_chart
+from ..render.scoreline_card import ScorelineCardData, ScorelineItem, render_scoreline_card
+from .score_common import _split_text_flag, optional_jacket
 from .score_common import fetch_avatar, fetch_player_asset, prefetch_covers, render_image_async, resolve_lxns_player
 
 from .song_card import song_picture
@@ -426,11 +428,12 @@ async def mai_ginfo_handler(
 async def mai_score_line_handler(
     event: AstrMessageEvent,
     data_mgr: MusicDataManager,
+    cover_cache: CoverCache | None = None,
     **_: Any,
 ):
     """分数线计算（同时支持 `分数线` 与 `mailine`，按 maimai DX 真实加权规则计算）。"""
     try:
-        text = event.get_message_str().strip()
+        text, text_only = _split_text_flag(event.get_message_str().strip().lstrip("/"))
         m = _SCORELINE_RE.match(text)
         if not m:
             if "帮助" in text:
@@ -487,6 +490,31 @@ async def mai_score_line_handler(
                 f"BREAK ({calc['brk']}个): 50落 -{calc['break_50_loss']:.4f}% (≤{calc['max_break_50']}个) | "
                 f"100落 -{calc['break_100_loss']:.4f}% | 2000GR -{calc['break_2000_loss']:.4f}%"
             )
+        if not text_only:
+            rows = []
+            for key, name, accent in (
+                ("tap_great", "TAP GREAT", "great"), ("hold_great", "HOLD GREAT", "great"),
+                ("slide_great", "SLIDE GREAT", "great"), ("tap_good", "TAP GOOD", "good"),
+                ("tap_miss", "TAP MISS", "miss"), ("break_50", "BREAK 50落", "break"),
+                ("break_100", "BREAK 100落", "break"), ("break_2000", "BREAK 2000 GR", "break"),
+            ):
+                loss = calc.get(key + "_loss")
+                if loss:
+                    count = calc.get("max_" + key, int(calc["gap"] / loss + 1e-9))
+                    rows.append(ScorelineItem(name, f"≤ {count}", f"-{loss:.4f}%", accent))
+            card = ScorelineCardData(
+                game="maimai", music_id=int(music.id), title=music.title, chart_type=music.type,
+                level_index=diff_idx, level_label=music.level[diff_idx], ds=music.ds[diff_idx],
+                target_label=f"{target:.4f}%", budget_label=f"{calc['gap']:.4f}%",
+                note_stats=(("TOTAL", calc["total_notes"]), ("TAP", notes.tap), ("HOLD", notes.hold),
+                            ("SLIDE", notes.slide), ("TOUCH", getattr(notes, "touch", 0)), ("BREAK", calc["brk"])),
+                rows=tuple(rows), tips=(lines[2], lines[4], "每行独立计算，混合判定共用容错空间。"),
+            )
+            cover = await optional_jacket(cover_cache, music.id)
+            pic = await render_image_async(render_scoreline_card, card, cover, label="舞萌分数线卡")
+            if pic:
+                yield image_result(event, pic)
+                return
         yield plain_result(event, "\n".join(lines))
 
     except Exception as e:

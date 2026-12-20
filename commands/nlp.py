@@ -94,7 +94,7 @@ class NlpService:
             return
 
         if text.startswith("分数线"):
-            async for r in mai_score_line_handler(event, self.rt.music_data):
+            async for r in mai_score_line_handler(event, self.rt.music_data, cover_cache=getattr(self.rt, "mai_covers", None)):
                 yield r
             return
 
@@ -150,7 +150,7 @@ class NlpService:
             return
 
         if text.startswith("中二分数线"):
-            async for r in chu_score_line_handler(event, self.rt.chu_data):
+            async for r in chu_score_line_handler(event, self.rt.chu_data, cover_cache=getattr(self.rt, "chu_covers", None)):
                 yield r
             return
 

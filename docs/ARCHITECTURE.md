@@ -5,12 +5,14 @@
 
 ---
 
+Wave 14 的 116 个命令由 58 个测试文件、780 项测试覆盖。双游戏对比、清牌路线、底分分析和中二 OP 由 `commands/prober_ext.py` 将数据层报告转换为卡片字段。O30 复用 `rank_chu_o30`，中二 B50 按 B30 + N20 除以 50。分数线在各自查分模块复用同一份计算结果。卡片渲染失败时返回文字。
+
 ## 1. 分层架构与单向依赖边界
 
 项目采用严格有向无环图（DAG）六层分层架构，**仅允许上层导入同层（同包工具）或更底层模块，禁止任何底层反向导入上层**：
 
 ```text
-main.py      (AstrBot 装饰器入口：@register、生命周期、110 个 @command 薄路由、_on_message)
+main.py      (AstrBot 装饰器入口：@register、生命周期、116 个 @command 薄路由、_on_message)
    │
    ▼
 commands/    (命令业务服务、参数解析、扩展查分、开字母、自然语言 NlpService、帮助数据源)
@@ -43,7 +45,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 ## 2. 全模块职责清单（五个子包共 56 个源码模块，不含 `__init__.py`）
 
 ### 入口层
-- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、110 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
+- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、116 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
 
 ### 基础设施层 `core/`
 | 模块 | 核心导出 | 职责说明 |

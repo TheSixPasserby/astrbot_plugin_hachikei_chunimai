@@ -133,7 +133,7 @@ def test_mai_weighted_score_line_exact():
 
 def test_mai_score_line_handler_supports_rank_shorthand(tmp_path):
     mgr = _sample_mai_mgr(tmp_path)
-    out = _collect(mai_score_line_handler(_Ev("分数线 sss+ 834 紫"), mgr))
+    out = _collect(mai_score_line_handler(_Ev("分数线 sss+ 834 紫 文字"), mgr))
     assert len(out) == 1
     assert "100.5000%" in out[0].text
     assert "允许 TAP GREAT" in out[0].text
@@ -149,7 +149,7 @@ def test_chu_score_line_exact_and_handler(tmp_path):
     assert calc["max_attack"] == int(2500 / (510000 / 2500))
 
     mgr = _sample_chu_mgr(tmp_path)
-    out = _collect(chu_score_line_handler(_Ev("中二分数线 sss ENDYMION 紫"), mgr))
+    out = _collect(chu_score_line_handler(_Ev("中二分数线 sss ENDYMION 紫 文字"), mgr))
     assert len(out) == 1
     assert "1,007,500" in out[0].text
     assert "允许 JUSTICE: ≤ 625" in out[0].text

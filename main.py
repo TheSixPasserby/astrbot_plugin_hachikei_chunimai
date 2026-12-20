@@ -370,7 +370,7 @@ class MaiChuPlugin(Star):
         if err := self._ready_error("maimai"):
             yield self._message(err)
             return
-        async for r in mai_score_line_handler(event, self.rt.music_data):
+        async for r in mai_score_line_handler(event, self.rt.music_data, cover_cache=getattr(self.rt, "mai_covers", None)):
             yield r
 
     # ================================================================
@@ -423,6 +423,54 @@ class MaiChuPlugin(Star):
         if self.rt.is_group_disabled(event):
             return
         async for result in extra.rating_plan_handler(event, self.rt, game="chunithm"):
+            yield result
+
+    @command("对比", alias={"pk", "maipk", "舞萌对比"})
+    async def _mai_player_compare(self, event: AstrMessageEvent):
+        """对比舞萌共同谱面胜负。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.player_compare_handler(event, self.rt, game="maimai"):
+            yield result
+
+    @command("清牌路线", alias={"牌子路线", "攻坚路线", "plateroadmap"})
+    async def _mai_plate_roadmap(self, event: AstrMessageEvent):
+        """规划舞萌清牌顺序。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.plate_roadmap_handler(event, self.rt, game="maimai"):
+            yield result
+
+    @command("b50分析", alias={"成分分析", "底分体检", "maianalyze"})
+    async def _mai_best_analysis(self, event: AstrMessageEvent):
+        """分析舞萌 B35 与 B15。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.best_analysis_handler(event, self.rt, game="maimai"):
+            yield result
+
+    @command("中二对比", alias={"chupk", "中二pk"})
+    async def _chu_player_compare(self, event: AstrMessageEvent):
+        """对比中二共同谱面胜负。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.player_compare_handler(event, self.rt, game="chunithm"):
+            yield result
+
+    @command("中二清牌路线", alias={"中二称号路线", "中二攻坚路线", "churoadmap"})
+    async def _chu_plate_roadmap(self, event: AstrMessageEvent):
+        """规划中二称号攻略顺序。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.plate_roadmap_handler(event, self.rt, game="chunithm"):
+            yield result
+
+    @command("o30分析", alias={"中二分析", "中二体检", "chuanalyze"})
+    async def _chu_best_analysis(self, event: AstrMessageEvent):
+        """分析中二 O30 或 B50。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.best_analysis_handler(event, self.rt, game="chunithm"):
             yield result
 
     @command("chuop", alias={"中二op", "中二OP", "op分析", "overpower"})
@@ -543,7 +591,7 @@ class MaiChuPlugin(Star):
         if err := self._ready_error("chunithm"):
             yield self._message(err)
             return
-        async for r in chu_score_line_handler(event, self.rt.chu_data):
+        async for r in chu_score_line_handler(event, self.rt.chu_data, cover_cache=getattr(self.rt, "chu_covers", None)):
             yield r
 
     @command("chubase", alias={"中二定数查歌"})
@@ -632,7 +680,7 @@ class MaiChuPlugin(Star):
         if err := self._ready_error(game):
             yield self._message(err)
             return
-        async for r in mai_score_line_handler(event, self.rt.music_data):
+        async for r in mai_score_line_handler(event, self.rt.music_data, cover_cache=getattr(self.rt, "mai_covers", None)):
             yield r
 
     @command("查歌")

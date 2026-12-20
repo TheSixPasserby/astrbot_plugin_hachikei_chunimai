@@ -38,6 +38,15 @@ from ..data.unified import (
     bump_chu_ideal_score,
     chu_rank_label,
 )
+from ..data.player_compare import compare_players, format_player_compare
+from ..data.plate_roadmap import plan_plate_roadmap, format_plate_roadmap
+from ..data.b50_analysis import analyze_best_pool, format_best_analysis
+from ..render.chu_op_card import ChuOPCardEntry, ChuOPCardData, render_chu_op_card
+from ..render.compare_card import CompareCardData, render_compare_card
+from ..render.plate_roadmap_card import PlateRoadmapCardData, render_plate_roadmap_card
+from ..render.b50_analysis_card import BestAnalysisCardData, render_best_analysis_card
+from ..render.canvas import ASSETS_DIR
+from ..render.sprites import chu_trophy_index, load_game_sprite
 from ..data.chu_op import analyze_chu_op, format_chu_op_summary
 from ..data.player_stats import compute_player_stats, format_player_stats
 from ..render.rating_table import (
@@ -60,6 +69,7 @@ from ..render.b30 import render_b30
 from ..render.image_utils import image_to_base64
 from .chu_score import rank_chu_o30
 from .score_common import (
+    _split_text_flag,
     fetch_player_asset,
     fetch_mai_all_scores,
     fetch_chu_all_scores,
@@ -183,12 +193,6 @@ def _chu_plan_candidates(mgr):
     ]
 
 
-def _split_text_flag(text):
-    text = text.strip()
-    match = re.search(r"(?:文字|纯文本|text)$", text, re.I)
-    return (text[:match.start()].rstrip(), True) if match else (text, False)
-
-
 def _rating_range(text, game):
     """用十分位整数表示闭区间，避免逐次累加的浮点误差。"""
     chu = game == CHU
@@ -304,22 +308,177 @@ async def rating_table_handler(event, rt, arg=None, *, game=MAI):
     yield plain_result(event, _rating_table_text(data))
 
 
+async def _card_covers(cache, entries):
+    ids = list(dict.fromkeys(e.music_id for e in entries))
+    if cache and ids:
+        try:
+            return dict(zip(ids, await cache.get_many(ids)))
+        except Exception:
+            logger.debug("卡片曲绘不可用")
+    return {}
+
+
+@guarded
+async def player_compare_handler(event, rt, arg=None, *, game=MAI):
+    text, text_only = _split_text_flag(_arg(event, arg))
+    tokens = text.split()
+    if len(tokens) not in (1, 2):
+        raise QueryError("用法：中二对比 <对方好友码/用户名> [文字]" if game == CHU
+                         else "用法：对比 <对方用户名/好友码> [文字]")
+    if game == CHU and any(not re.fullmatch(r"[0-9]+", t) or not t.strip("0") for t in tokens):
+        raise QueryError("中二对比请提供有效的数字好友码，不支持用户名。")
+
+    async def fetch(token):
+        if game == CHU:
+            return await fetch_chu_all_scores(rt, event, friend_code=int(token))
+        return await fetch_mai_all_scores(rt, event, username=token)
+
+    left = await fetch(tokens[0]) if len(tokens) == 2 else await _player(rt, event, game, allow_partial=True)
+    right = await fetch(tokens[-1])
+    res = await asyncio.to_thread(
+        compare_players, left.scores, right.scores, game=game, left_name=left.name, right_name=right.name,
+        left_rating=left.rating, right_rating=right.rating,
+    )
+    if not text_only:
+        pic = await render_image_async(
+            render_compare_card, CompareCardData(**asdict(res)),
+            getattr(left.meta, "avatar", None), getattr(right.meta, "avatar", None), label="玩家对比卡",
+        )
+        if pic:
+            yield image_result(event, pic)
+            return
+    yield plain_result(event, format_player_compare(res))
+
+
+async def _roadmap_banner(cache, game, label, q, goal):
+    if not cache:
+        return None
+    try:
+        if game == CHU:
+            _, tier = resolve_chu_trophy_banner(label, versions=q.versions, goal=goal)
+            idx = chu_trophy_index("bronze" if tier == "copper" else tier)
+            return await asyncio.to_thread(load_game_sprite, ASSETS_DIR, f"chu/trophy/{idx}.png")
+        pid, _ = resolve_mai_plate_id(label, versions=q.versions, plate_goal=q.plate_goal)
+        if pid:
+            return await fetch_player_asset(cache, game, "plate", pid)
+    except Exception:
+        logger.debug("清牌路线横幅不可用")
+    return None
+
+
+@guarded
+async def plate_roadmap_handler(event, rt, arg=None, *, game=MAI):
+    text, text_only = _split_text_flag(_arg(event, arg))
+    label, flags = re.subn("不看拟合|原定数", "", text)
+    label = label.strip()
+    chu = game == CHU
+    usage = "用法：中二清牌路线 14+ aj [文字]" if chu else "用法：清牌路线 真将 / 14+ sss+ [原定数] [文字]"
+    if not label:
+        raise QueryError(usage)
+    q = _query(label, game)
+    goals = q.status + [rank for rank in (q.min_rank, q.exact_rank) if rank]
+    goal = goals[0] if goals else "sss"
+    supported = {"clear", "fc", "sss", "sss+"} | ({"ss", "ss+", "aj", "ajc"} if chu else {"ap", "fdx"})
+    if not q.has_chart_condition or len(goals) > 1 or goal not in supported or q.target_ach is not None or q.dx_stars:
+        raise QueryError(usage)
+    mgr = rt.chu_data if chu else rt.music_data
+    required = []
+    for m, i, ds in _charts(mgr, game, q):
+        if not 0 <= i < 5 or (not chu and int(m.id) >= 100000):
+            continue
+        if not chu and i == 4 and q.plate_goal and q.versions and not q.diffs and not {"舞", "霸"}.intersection(q.versions):
+            continue
+        required.append(UnifiedScore(int(m.id), m.title, i, ds=ds, type="" if chu else m.type,
+                                     fit_diff=None if chu else fitted_ds(m, i)))
+    if not required:
+        raise QueryError("没有符合条件的谱面。")
+    p = await _player(rt, event, game, allow_partial=True)
+    res = await asyncio.to_thread(plan_plate_roadmap, required, p.scores, game=game,
+                                  plate_name=label, goal=goal, use_fit_diff=not flags)
+    if not text_only:
+        fields = asdict(res)
+        fields.pop("all_remaining")
+        card = PlateRoadmapCardData(player_name=p.name, **fields)
+        cache = getattr(rt, "chu_covers" if chu else "mai_covers", None)
+        entries = res.quick_wins[:6] + res.steady_picks[:6] + res.boss_charts[:6]
+        covers = await _card_covers(cache, entries)
+        banner = await _roadmap_banner(cache, game, label, q, goal)
+        pic = await render_image_async(render_plate_roadmap_card, card, covers=covers,
+                                       plate_image=banner, label="清牌路线卡")
+        if pic:
+            yield image_result(event, pic)
+            return
+    yield plain_result(event, format_plate_roadmap(res))
+
+
+@guarded
+async def best_analysis_handler(event, rt, arg=None, *, game=MAI):
+    text, text_only = _split_text_flag(_arg(event, arg))
+    chu = game == CHU
+    if text and not (chu and text.lower() == "b50"):
+        raise QueryError("用法：o30分析 [b50] [文字]" if chu else "用法：b50分析 [文字]")
+    p = await _player(rt, event, game, allow_partial=True)
+    if chu and not text:
+        rows, total = rank_chu_o30(p.scores, rt.chu_data.songs)
+        pools, mode = {"O30": rows}, "o30"
+    else:
+        # 在截取名额之前去重，避免同一谱面重复占位、重复计入总分。
+        best = {}
+        for s in p.scores:
+            if not 0 <= s.level_index < 5 or (not chu and s.music_id >= 100000):
+                continue
+            key = (s.music_id, s.level_index)
+            if key not in best or _order(s) > _order(best[key]):
+                best[key] = s
+        (_, old), (_, new) = best_sections(p, best.values(), QueryFilter(include_new=True), game, 50)
+        if chu:
+            pools, mode = {"B30": old, "N20": new}, "chub50"
+            total = round(sum(s.rating for s in old + new) / 50, 2)
+        else:
+            pools, mode = {"B35": old, "B15": new}, "b50"
+            total = sum(int(s.rating) for s in old + new)
+    res = await asyncio.to_thread(analyze_best_pool, pools, game=game, mode=mode,
+                                  player_name=p.name, total_rating=total)
+    if not text_only:
+        pic = await render_image_async(render_best_analysis_card, BestAnalysisCardData(**asdict(res)),
+                                       getattr(p.meta, "avatar", None), label="底分分析卡")
+        if pic:
+            yield image_result(event, pic)
+            return
+    yield plain_result(event, format_best_analysis(res))
+
+
 @guarded
 async def chu_op_handler(event, rt, arg=None):
     per_song_best = True
     top_n = None
-    for token in _arg(event, arg).lower().split():
+    text, text_only = _split_text_flag(_arg(event, arg))
+    for token in text.lower().split():
         if token in {"按谱面", "谱面", "chart", "all"}:
             per_song_best = False
         elif top_n is None and re.fullmatch(r"[0-9]{1,2}", token) and 1 <= int(token) <= 20:
             top_n = int(token)
         else:
-            raise QueryError("用法：chuop [按谱面] [1-20]")
+            raise QueryError("用法：chuop [按谱面] [1-20] [文字]")
     p = await _player(rt, event, CHU, allow_partial=True)
     report = await asyncio.to_thread(
         analyze_chu_op, p.scores, _chu_plan_candidates(rt.chu_data),
         per_song_best=per_song_best, top_n=top_n or 10,
     )
+    if not text_only:
+        card = ChuOPCardData(
+            player_name=p.name, mode_label="按曲最佳" if per_song_best else "按谱面",
+            total_op=report.total_op, max_total_op=report.max_total_op, op_percent=report.op_percent,
+            played_count=report.played_count, catalog_count=report.catalog_count,
+            top_entries=tuple(ChuOPCardEntry(**asdict(e)) for e in report.top_entries),
+            potential_entries=tuple(ChuOPCardEntry(**asdict(e)) for e in report.potential_entries),
+        )
+        covers = await _card_covers(getattr(rt, "chu_covers", None), report.top_entries + report.potential_entries)
+        pic = await render_image_async(render_chu_op_card, card, covers, getattr(p.meta, "avatar", None),
+                                       label="中二 OP 卡片")
+        if pic:
+            yield image_result(event, pic)
+            return
     yield plain_result(event, format_chu_op_summary(report, player_name=p.name))
 
 

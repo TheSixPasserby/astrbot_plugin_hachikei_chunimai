@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..core.logging import get_logger
@@ -299,3 +300,18 @@ async def fetch_mai_all_scores(rt, event, username="", *, prober=None):
         {(r.song_id, r.level_index) for r in recent},
         partial,
     )
+
+
+def _split_text_flag(text):
+    text = text.strip()
+    match = re.search(r"(?:文字|纯文本|(?<![a-z])text)$", text, re.I)
+    return (text[:match.start()].rstrip(), True) if match else (text, False)
+
+
+async def optional_jacket(cache, music_id):
+    if cache:
+        try:
+            return await cache.get(int(music_id))
+        except Exception:
+            logger.debug("分数线曲绘不可用")
+    return None

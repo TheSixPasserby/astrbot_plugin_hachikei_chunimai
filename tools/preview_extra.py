@@ -28,6 +28,49 @@ from astrbot_plugin_hachikei_chunimai.render.ginfo import GinfoCardData, render_
 from astrbot_plugin_hachikei_chunimai.render.song_card import SongCardData, SongCardDifficulty, render_song_card
 
 
+from astrbot_plugin_hachikei_chunimai.data.b50_analysis import analyze_best_pool
+from astrbot_plugin_hachikei_chunimai.data.chu_op import analyze_chu_op
+from astrbot_plugin_hachikei_chunimai.data.player_compare import compare_players
+from astrbot_plugin_hachikei_chunimai.data.plate_roadmap import plan_plate_roadmap
+from astrbot_plugin_hachikei_chunimai.render.b50_analysis_card import BestAnalysisCardData, render_best_analysis_card
+from astrbot_plugin_hachikei_chunimai.render.chu_op_card import ChuOPCardData, render_chu_op_card
+from astrbot_plugin_hachikei_chunimai.render.compare_card import CompareCardData, render_compare_card
+from astrbot_plugin_hachikei_chunimai.render.plate_roadmap_card import PlateRoadmapCardData, render_plate_roadmap_card
+from astrbot_plugin_hachikei_chunimai.render.scoreline_card import ScorelineCardData, ScorelineItem, render_scoreline_card
+
+
+def preview_analysis(game, tag, scores, covers):
+    chu = game == "chunithm"
+    if chu:
+        report = analyze_chu_op(scores, scores)
+        render_chu_op_card(ChuOPCardData(player_name="Hachikei", **asdict(report)), covers).save(
+            "/tmp/chu_op_card_preview.png")
+    other = [replace(s, achievements=99.82, score=1006200) for s in scores]
+    duel = compare_players(scores, other, game=game, left_name="Hachikei", right_name="Orbit",
+                           left_rating=15.65 if chu else 14820, right_rating=15.49 if chu else 14750)
+    render_compare_card(CompareCardData(**asdict(duel))).save(f"/tmp/compare_card_{tag}_preview.png")
+    route = plan_plate_roadmap(scores, scores, game=game, plate_name="MASTER", goal="sss")
+    render_plate_roadmap_card(PlateRoadmapCardData(player_name="Hachikei", **asdict(route)),
+                              covers=covers).save(f"/tmp/plate_roadmap_card_{tag}_preview.png")
+    pools = {"O30": scores} if chu else {"B35": scores[:35], "B15": scores[35:]}
+    report = analyze_best_pool(pools, game=game, mode="o30" if chu else "b50", player_name="Hachikei")
+    render_best_analysis_card(BestAnalysisCardData(**asdict(report))).save(
+        f"/tmp/b50_analysis_card_{tag}_preview.png")
+    rows = (("JUSTICE", 250, "10.0"), ("ATTACK", 4, "510.0"), ("MISS", 2, "1010.0")) if chu else (
+        ("TAP GREAT", 25, "0.0200%"), ("TAP GOOD", 10, "0.0500%"), ("TAP MISS", 5, "0.1000%"))
+    line = ScorelineCardData(
+        game=game, music_id=834, title="Prism Orbit", level_label="14+", ds=14.8,
+        chart_type="" if chu else "DX", target_label="1,007,500" if chu else "100.5000%",
+        budget_label="2,500 分" if chu else "0.5000%",
+        note_stats=(("TOTAL", 1000), ("TAP", 800), ("HOLD", 200)) if chu else
+                   (("TOTAL", 820), ("TAP", 700), ("HOLD", 100), ("BREAK", 20)),
+        rows=tuple(ScorelineItem(name, f"≤ {count}", "-" + loss, color)
+                   for (name, count, loss), color in zip(rows, ("great", "good", "miss"))),
+        tips=("每行独立计算，混合判定共用容错空间。",),
+    )
+    render_scoreline_card(line, covers[1]).save(f"/tmp/scoreline_card_{tag}_preview.png")
+
+
 def main():
     for game, tag, bounds, floors in (
         ("maimai", "mai", (135, 149), {"b35": 309, "b15": 296}),
@@ -125,6 +168,7 @@ def main():
                 dx_score=2800 + i % 10 * 20, max_dx_score=3000, type="DX", is_new=i >= 35,
             ) for i in covers
         ]
+        preview_analysis(game, tag, scores, covers)
         plan = (plan_chu_rating(scores, 16.0) if chu else
                 plan_mai_rating(scores[:35], scores[35:], 14900))
         render_rating_plan_card(rating_plan_card_data(plan, "Hachikei"), covers).save(
