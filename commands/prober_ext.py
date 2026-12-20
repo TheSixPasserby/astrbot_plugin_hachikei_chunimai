@@ -7,7 +7,7 @@ import random
 import re
 import sys
 from collections import defaultdict
-from dataclasses import replace
+from dataclasses import asdict, replace
 from functools import wraps
 from pathlib import Path
 
@@ -38,6 +38,10 @@ from ..data.unified import (
     bump_chu_ideal_score,
     chu_rank_label,
 )
+from ..data.chu_op import analyze_chu_op, format_chu_op_summary
+from ..data.player_stats import compute_player_stats, format_player_stats
+from ..render.profile_card import ProfileCardData, render_profile_card
+from ..render.rating_plan import RatingPlanCardData, RatingPlanCardStep, render_rating_plan_card
 from ..data.rating_planner import format_rating_plan, plan_chu_rating, plan_mai_rating
 from ..data.plates import resolve_mai_plate_id, resolve_chu_trophy_banner
 from ..render.plate_preview import render_avatar_gallery, render_plate_card, render_plate_gallery
@@ -176,13 +180,65 @@ def _chu_plan_candidates(mgr):
     ]
 
 
+def _split_text_flag(text):
+    text = text.strip()
+    match = re.search(r"(?:文字|纯文本|text)$", text, re.I)
+    return (text[:match.start()].rstrip(), True) if match else (text, False)
+
+
+@guarded
+async def chu_op_handler(event, rt, arg=None):
+    per_song_best = True
+    top_n = None
+    for token in _arg(event, arg).lower().split():
+        if token in {"按谱面", "谱面", "chart", "all"}:
+            per_song_best = False
+        elif top_n is None and re.fullmatch(r"[0-9]{1,2}", token) and 1 <= int(token) <= 20:
+            top_n = int(token)
+        else:
+            raise QueryError("用法：chuop [按谱面] [1-20]")
+    p = await _player(rt, event, CHU, allow_partial=True)
+    report = await asyncio.to_thread(
+        analyze_chu_op, p.scores, _chu_plan_candidates(rt.chu_data),
+        per_song_best=per_song_best, top_n=top_n or 10,
+    )
+    yield plain_result(event, format_chu_op_summary(report, player_name=p.name))
+
+
+@guarded
+async def player_profile_handler(event, rt, arg=None, *, game=MAI):
+    text, text_only = _split_text_flag(_arg(event, arg))
+    if text:
+        raise QueryError(f"用法：{'中二' if game == CHU else ''}个人分析 [文字]")
+    p = await _player(rt, event, game, allow_partial=True)
+    summary = await asyncio.to_thread(
+        compute_player_stats, p.scores, game=game, player_name=p.name, rating=p.rating,
+    )
+    if not text_only:
+        pic = await render_image_async(
+            render_profile_card, ProfileCardData(**asdict(summary)), getattr(p.meta, "avatar", None),
+            label="玩家画像卡",
+        )
+        if pic:
+            yield image_result(event, pic)
+            return
+    yield plain_result(event, format_player_stats(summary))
+
+
+def rating_plan_card_data(plan, player_name):
+    fields = asdict(plan)
+    steps = [RatingPlanCardStep(step_no=i, **step)
+             for i, step in enumerate(fields.pop("steps")[:10], 1)]
+    return RatingPlanCardData(**fields, player_name=player_name, steps=steps)
+
+
 @guarded
 async def rating_plan_handler(event, rt, arg=None, *, game="maimai"):
-    text = _arg(event, arg).strip()
+    text, text_only = _split_text_flag(_arg(event, arg))
     if game == CHU:
         match = re.fullmatch(r"([0-9]{1,2}(?:\.[0-9]+)?)(?:\s+(o30|b50))?", text, re.I)
         if not match or float(match[1]) <= 0:
-            raise QueryError("用法：中二推分规划 17.00 [o30|b50]")
+            raise QueryError("用法：中二推分规划 17.00 [o30|b50] [文字]")
         p = await _player(rt, event, CHU, allow_partial=True)
         plan = await asyncio.to_thread(
             plan_chu_rating, p.scores, float(match[1]), mode=(match[2] or "o30").lower(),
@@ -191,7 +247,7 @@ async def rating_plan_handler(event, rt, arg=None, *, game="maimai"):
     else:
         match = re.fullmatch(r"([0-9]{1,5})(?:\s*(不看拟合|原定数))?", text)
         if not match or int(match[1]) <= 0:
-            raise QueryError("用法：推分规划 16000 [不看拟合|原定数]")
+            raise QueryError("用法：推分规划 16000 [不看拟合|原定数] [文字]")
         p = await _player(rt, event, MAI, allow_partial=True)
         b35, b15 = [], []
         for s in p.scores:
@@ -202,6 +258,20 @@ async def rating_plan_handler(event, rt, arg=None, *, game="maimai"):
             plan_mai_rating, b35, b15, int(match[1]), candidates=_mai_plan_candidates(rt.music_data),
             use_fit_diff=match[2] is None,
         )
+    if not text_only:
+        card = rating_plan_card_data(plan, p.name)
+        cache = getattr(rt, "chu_covers" if game == CHU else "mai_covers", None)
+        cover_map = {}
+        if cache and card.steps:
+            ids = [step.music_id for step in card.steps]
+            try:
+                cover_map = dict(zip(ids, await cache.get_many(ids)))
+            except Exception as exc:
+                logger.warning(f"推分路线封面获取失败 ({type(exc).__name__})")
+        pic = await render_image_async(render_rating_plan_card, card, cover_map, label="推分路线卡")
+        if pic:
+            yield image_result(event, pic)
+            return
     yield plain_result(event, format_rating_plan(plan))
 
 

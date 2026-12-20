@@ -123,8 +123,15 @@
 
 ### 查分、随心配、图表与统计
 
+推分规划和个人分析默认生成高清卡片，渲染失败时自动返回文字。命令或自然语言末尾加 `文字`、`纯文本` 或 `text` 可直接查看文字，例如 `我要上15500 文字`、`中二我要上16.50 b50 文字`。如果查分器只返回最佳成绩，规划、画像和 OP 统计仅基于可用成绩。
+
 | 主命令 | 别名 | 用法与说明 |
 |---|---|---|
+| `推分规划` | `规划推分` / `推分路线` / `maiplan` | `推分规划 15500` 或 `我要上15500`，按 B35 + B15 规划。默认参考拟合定数，可追加 `不看拟合` 或 `原定数` |
+| `中二推分规划` | `中二规划推分` / `中二推分路线` / `chuplan` | `中二推分规划 16.50` 默认按 O30 规划，`中二我要上16.50 b50` 按旧 30 + 新 20 规划 |
+| `个人分析` | `玩家画像` / `舞萌画像` / `maiprofile` | 查看舞萌高难熟练度、擅长分类、全连与同步徽章、DX 星级 |
+| `中二个人分析` | `中二画像` / `中二玩家画像` / `chuprofile` | 查看中二高难熟练度、擅长分类、全连徽章与评级分布 |
+| `chuop` | `中二op` / `中二OP` / `op分析` / `overpower` | 默认每曲取最高 OP，列出最高 OP 和已玩补分榜各前 10 名。可指定 1–20 名，`chuop 按谱面 5` 改为逐谱统计，`按谱面` 也可写作 `谱面`、`chart` 或 `all` |
 | `b50` | — | 固定查询舞萌 DX Best 50，与 `maib50` 相同 |
 | `maib50` | — | 渲染 maimai DX Best 50 图片（支持 `@群友` 或水鱼用户名 / 落雪好友码） |
 | `b40` | `maib40` | 模拟 maimai DX 旧版 B25+N15（B40）Rating 分表 |
@@ -172,8 +179,6 @@
 | `maitable 日服 14+` / `中二定数表 日服 14+` | `日服14+定数表`、`中二日服14+定数表`，也可用 `jp` | 每页最多 240 张，翻页示例 `chutable jp 14+ 2` |
 | `更新定数历史` | 管理员 | 从 [maimaiinfo](https://github.com/Dale2003/maimaiinfo) 和 [otoge-db](https://github.com/zvuc/otoge-db) 更新本地快照，失败时保留原数据 |
 | `maitable` / `chutable` | `<条件>定数表`, `舞萌定数表`, `中二定数表` | 生成高清曲绘定数表图片（支持等级与任意随心配条件，失败回退 Markdown） |
-| `推分规划` | `规划推分` / `推分路线` / `maiplan` | `推分规划 15500` 或 `我要上15500`，按 B35 + B15 规划。默认参考拟合定数，可追加 `不看拟合` 或 `原定数` |
-| `中二推分规划` | `中二规划推分` / `中二推分路线` / `chuplan` | `中二推分规划 16.50` 默认按 O30 规划，`中二我要上16.50 b50` 按旧 30 + 新 20 规划 |
 | `mairise` | `推分` | `mairise [目标或难度]`（也支持 `我要在...`）— 生成舞萌 DX 推分建议 |
 | `dan` / `randomdan` | `段位表`, `随机段位` | 查询舞萌 DX 段位课题与血条规则 / 随机抽取四曲模拟段位挑战 |
 | `maiguess` / `maiguesspic` / `maiguessreset` | `猜歌`, `猜曲绘`, `重置猜歌` | 群聊文字猜歌、曲绘裁切猜歌与重置 |
@@ -223,7 +228,7 @@ python -c "import ast, pathlib; [ast.parse(p.read_text('utf-8')) for p in pathli
 ```bash
 python tools/preview_b50.py /tmp/b50_preview.png circle     # 舞萌 B50 CiRCLE 主题预览（支持 prism/circle/magical）
 python tools/preview_b30.py /tmp/b30_preview.png           # 同时生成 /tmp/o30_preview.png
-python tools/preview_extra.py                              # 完成表 / 定数表 / 底分趋势图预览
+python tools/preview_extra.py                              # 推分路线、玩家画像、完成表、定数表、趋势图等
 python tools/preview_help.py                               # 舞萌 & 中二双栏高清帮助图预览
 ```
 
@@ -236,7 +241,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 ├── README.md                 # 用户手册、配置说明与命令总览
 ├── CHANGELOG.md              # 版本变更日志
 ├── __init__.py               # 为 PluginRuntime 注入服务工厂
-├── main.py                   # 插件薄入口（@register、生命周期、111 个 @command 委托路由）
+├── main.py                   # 插件薄入口（@register、生命周期、114 个 @command 委托路由）
 ├── metadata.yaml             # AstrBot 插件元数据（v0.5.2）
 ├── _conf_schema.json         # 插件配置 Schema（19 项配置）
 ├── requirements.txt          # 运行依赖（含 maimai-py==1.6.0）
@@ -258,6 +263,9 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── cover.py              # 封面与玩家头像/姓名框/背景框并发下载及本地缓存
 │   └── qqbot_panel.py        # QQ 官方机器人 OpenAPI v2 /v2/panels 指令面板客户端
 ├── data/                     # 领域数据与曲库层
+│   ├── rating_planner.py     # 双游戏目标 Rating 规划
+│   ├── chu_op.py             # 中二 Over Power 与补分榜
+│   ├── player_stats.py       # 双游戏玩家画像统计
 │   ├── unified.py            # UnifiedScore 统一成绩模型、DX 星数、B40 与理想升档公式
 │   ├── filters.py            # 舞萌 & 中二通用「随心配」组合筛选解析与匹配引擎
 │   ├── plates.py             # 舞萌版牌与中二称号条件
@@ -278,6 +286,8 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── canvas.py             # B50 / B30 / O30 / 完成表 / 趋势图 / 帮助图共享画布原语
 │   ├── b50.py / b30.py       # 官方高清素材 5 列 B50（3 主题）与 CHUNITHM B30 / O30 引擎
 │   ├── completion.py         # 高清曲绘完成表 / 未完成表 / 定数表三合一渲染器
+│   ├── rating_plan.py        # 推分路线卡
+│   ├── profile_card.py       # 玩家画像卡
 │   ├── trend.py              # 高清底分趋势折线图渲染器
 │   ├── help.py               # 双栏官方游戏主题高清帮助海报渲染器
 │   ├── font.py / emoji.py    # 跨平台 CJK/圆体数字字体加载与 Emoji 回退清理
@@ -292,7 +302,7 @@ python tools/preview_help.py                               # 舞萌 & 中二双�
 │   ├── ARCHITECTURE.md
 │   ├── API_AND_INTEGRATIONS.md
 │   └── DEVELOPMENT.md
-├── tests/                    # 47 个测试文件（544 项测试）与共享夹具
+├── tests/                    # 51 个测试文件（631 项测试）与共享夹具
 └── tools/                    # 离线渲染预览脚本（preview_b50/b30/extra/help/render）
 ```
 

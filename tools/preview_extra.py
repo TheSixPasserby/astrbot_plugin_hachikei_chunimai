@@ -1,6 +1,6 @@
 """离线生成 扩展图表 示例，复用 B50 的模拟曲绘。"""
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from tempfile import TemporaryDirectory
 from preview_b50 import _mock_cover
 from astrbot_plugin_hachikei_chunimai.render.completion import CompletionItem, render_completion_table
@@ -13,7 +13,11 @@ from astrbot_plugin_hachikei_chunimai.render.plate_preview import render_plate_c
 
 
 from astrbot_plugin_hachikei_chunimai.data.ds_history import DSHistoryManager
-from astrbot_plugin_hachikei_chunimai.commands.prober_ext import history_card_data
+from astrbot_plugin_hachikei_chunimai.commands.prober_ext import history_card_data, rating_plan_card_data
+from astrbot_plugin_hachikei_chunimai.data.rating_planner import plan_mai_rating, plan_chu_rating
+from astrbot_plugin_hachikei_chunimai.data.player_stats import compute_player_stats
+from astrbot_plugin_hachikei_chunimai.render.profile_card import ProfileCardData, render_profile_card
+from astrbot_plugin_hachikei_chunimai.render.rating_plan import render_rating_plan_card
 from astrbot_plugin_hachikei_chunimai.render.ds_history import render_ds_history_card
 
 
@@ -102,6 +106,23 @@ def main():
                for i, (goal, rank) in enumerate(zip(("极", "将", "神", "舞舞"), ("FC", "SSS", "AP", "FDX")))]
     render_plate_gallery("舞萌牌子列表   1/1", entries).save("/tmp/plate_gallery_preview.png")
     for chu in (False, True):
+        tag, game = ("chu", "chunithm") if chu else ("mai", "maimai")
+        scores = [
+            UnifiedScore(
+                i, ("Prism Orbit", "星轨", "Blue Horizon", "花吹雪")[i % 4] + f" #{i}", 3,
+                ds=13 + i % 21 / 10, genre=("VARIETY", "原创", "POPS")[i % 3],
+                rating=15 + i % 10 / 10 if chu else 290 + i % 12,
+                score=1002500 + i % 8 * 900, full_combo=("AJ", "FC", "")[i % 3],
+                achievements=99 + i % 6 * .31, fc=("AP", "FC", "")[i % 3], fs="FS",
+                dx_score=2800 + i % 10 * 20, max_dx_score=3000, type="DX", is_new=i >= 35,
+            ) for i in covers
+        ]
+        plan = (plan_chu_rating(scores, 16.0) if chu else
+                plan_mai_rating(scores[:35], scores[35:], 14900))
+        render_rating_plan_card(rating_plan_card_data(plan, "Hachikei"), covers).save(
+            f"/tmp/rating_plan_{tag}_preview.png")
+        summary = compute_player_stats(scores, game=game, player_name="Hachikei", rating=plan.current_rating)
+        render_profile_card(ProfileCardData(**asdict(summary))).save(f"/tmp/profile_card_{tag}_preview.png")
         sample = [(ds, [replace(t, fc="alljustice" if t.completed else "") for t in row])
                   for ds, row in groups] if chu else groups
         rows = [t for _, row in sample for t in row]

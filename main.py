@@ -409,6 +409,30 @@ class MaiChuPlugin(Star):
         async for result in extra.rating_plan_handler(event, self.rt, game="chunithm"):
             yield result
 
+    @command("chuop", alias={"中二op", "中二OP", "op分析", "overpower"})
+    async def _chu_op(self, event: AstrMessageEvent):
+        """统计中二节奏 Over Power 并列出补分谱面。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.chu_op_handler(event, self.rt):
+            yield result
+
+    @command("个人分析", alias={"玩家画像", "舞萌画像", "maiprofile"})
+    async def _mai_profile(self, event: AstrMessageEvent):
+        """生成舞萌 DX 玩家画像。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.player_profile_handler(event, self.rt, game="maimai"):
+            yield result
+
+    @command("中二个人分析", alias={"中二画像", "中二玩家画像", "chuprofile"})
+    async def _chu_profile(self, event: AstrMessageEvent):
+        """生成中二节奏玩家画像。"""
+        if self.rt.is_group_disabled(event):
+            return
+        async for result in extra.player_profile_handler(event, self.rt, game="chunithm"):
+            yield result
+
     @command("churise", alias={"中二推分"})
     async def _chu_rise(self, event: AstrMessageEvent):
         """按等级查看中二节奏推分建议。"""

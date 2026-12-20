@@ -131,12 +131,12 @@ class NlpService:
                     yield r
             return
 
-        if match := re.fullmatch(r"我要上\s*([0-9]{4,5}(?:\s*(?:不看拟合|原定数))?)", text):
+        if match := re.fullmatch(r"我要上\s*([0-9]{4,5}(?:\s*(?:不看拟合|原定数))?(?:\s*(?:文字|纯文本|text))?)", text, re.I):
             async for r in extra.rating_plan_handler(event, self.rt, match[1], game="maimai"):
                 yield r
             return
 
-        if match := re.fullmatch(r"中二我要上\s*([0-9]{1,2}(?:\.[0-9]+)?(?:\s+(?:o30|b50))?)", text, re.I):
+        if match := re.fullmatch(r"中二我要上\s*([0-9]{1,2}(?:\.[0-9]+)?(?:\s+(?:o30|b50))?(?:\s*(?:文字|纯文本|text))?)", text, re.I):
             async for r in extra.rating_plan_handler(event, self.rt, match[1], game="chunithm"):
                 yield r
             return

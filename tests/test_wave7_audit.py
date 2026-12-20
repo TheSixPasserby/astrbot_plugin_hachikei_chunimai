@@ -28,7 +28,7 @@ def test_command_contract():
         isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "command"
         for d in getattr(f, "decorator_list", [])
     )]
-    assert len(handlers) == 111
+    assert len(handlers) == 114
     for f in handlers:
         assert isinstance(f, ast.AsyncFunctionDef) and any(isinstance(n, ast.Yield) for n in ast.walk(f)), f.name
         assert re.search("[一-龥]", ast.get_docstring(f) or ""), f.name

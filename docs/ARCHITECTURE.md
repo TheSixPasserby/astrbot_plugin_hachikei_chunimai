@@ -10,7 +10,7 @@
 项目采用严格有向无环图（DAG）六层分层架构，**仅允许上层导入同层（同包工具）或更底层模块，禁止任何底层反向导入上层**：
 
 ```text
-main.py      (AstrBot 装饰器入口：@register、生命周期、109 个 @command 薄路由、_on_message)
+main.py      (AstrBot 装饰器入口：@register、生命周期、114 个 @command 薄路由、_on_message)
    │
    ▼
 commands/    (命令业务服务、参数解析、扩展查分、开字母、排卡、自然语言 NlpService、帮助数据源)
@@ -43,7 +43,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 ## 2. 全模块职责清单（五个子包共 56 个源码模块，不含 `__init__.py`）
 
 ### 入口层
-- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、109 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
+- **`main.py`**：定义 `MaiChuPlugin(Star)`，声明 `@register("astrbot_plugin_hachikei_chunimai", ..., "0.5.2", "")`、114 个 `@command(...)`（全部带中文 docstring）及全局监听 `@event_message_type(EventMessageType.ALL)` `_on_message()`。本身不持有复杂状态，全部委托给 `PluginRuntime` 与 `commands/` 服务类。
 
 ### 基础设施层 `core/`
 | 模块 | 核心导出 | 职责说明 |
@@ -74,6 +74,9 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `data/ds_history.py` | `DSHistoryManager`, `compact_columns` | 加载 `mai_ds_history.json`、`chu_ds_history.json`，查询日服谱面及历代变更 |
 | `data/plates.py` | `resolve_mai_plate_id`, `resolve_chu_trophy_banner` | 版本条件与牌子、称号横幅映射 |
 | `data/courses.json` | 段位数据 | 课题曲与血条规则 |
+| `data/rating_planner.py` | `plan_mai_rating`, `plan_chu_rating` | 舞萌 B35 + B15、中二 O30 或 B50 目标路线 |
+| `data/chu_op.py` | `analyze_chu_op`, `format_chu_op_summary` | `chuop` 合并曲库与成绩，默认按曲计算，可按谱面统计 |
+| `data/player_stats.py` | `compute_player_stats`, `format_player_stats` | 两款游戏的等级、分类、徽章与风格统计 |
 | `data/unified.py` | `UnifiedScore`, `compute_dx_stars`, `compute_mai_b40_ra`, `bump_mai_ideal_achievement`, `bump_chu_ideal_score`, `from_divingfish_chart`, `from_lxns_maimai`, `from_chunithm` | 抹平水鱼/落雪/中二三端结构差异，计算 0–5 颗 DX 星数、旧版 B40 与理想升档 Rating |
 | `data/filters.py` | `QueryFilter`, `parse_mai_filter`, `parse_chu_filter`, `match_mai_chart`, `match_mai_score`, `match_chu_chart`, `match_chu_score` | 舞萌 & 中二通用「随心配」多维组合条件解析与匹配引擎（含 2026 版本代号、寸/锁/星标/理想/拟合等） |
 | `data/mai_data.py` | `MusicDataManager`, `MusicList`, `AliasList`, `GuessManager` | 舞萌曲库/别名/版牌定数双索引管理（`by_id`、`by_title` O(1) 查找）、现行 Rating 公式 `compute_ra()`、猜歌轮次状态机 |
@@ -86,6 +89,8 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `render/song_card.py` | `render_song_card` | 单曲谱面、个人成绩与 JP 定数差 |
 | `render/ginfo.py` | `render_ginfo_card` | 2027 高清全服统计卡（评级条形图、FC/AP 占比与 2×2 累计指标） |
 | `render/dan.py` | `render_dan_card` | 2027 四曲段位认证 / 随机段位挑战卡（含官方段位徽章与四曲封面） |
+| `render/rating_plan.py` | `render_rating_plan_card` | 命令层将前 10 步转换为展示数据并并发取封面，缺图仍可渲染 |
+| `render/profile_card.py` | `render_profile_card` | 命令层将统计摘要转为 `ProfileCardData`，附可选头像 |
 | `render/plate_preview.py` | `render_plate_card`, `render_plate_gallery`, `render_avatar_gallery`, `render_plate_progress_card` | 牌子详情、每页 12 项图鉴与官方版牌进度卡 |
 | `render/assets/game/` | `mai/` & `chu/`（186 个官方素材） | 官方高清壁纸（PRiSM/CiRCLE/MAGiCAL/X-VERSE-X）、版本 Logo、评级/FC-FS/DX 星标/段位/阶级/中二 6 难度卡框/称号条/Class Emblem |
 | `render/sprites.py` | `load_game_sprite`, `fit_sprite`, `compose_dx_stars_sprite`, `compose_chu_class_emblem`, `mai_course_sprite_index`, `chu_trophy_index`, `chu_rating_word_key` | 官方游戏素材缓存加载、水鱼/落雪段位索引对齐与复合贴图拼装 |
@@ -112,6 +117,7 @@ core/        (基础设施：logging、errors、models、utils、event、http、
 | `commands/sync.py` | `SyncService` | `syncdata` 2 分钟待机接收 `SGWCMAID` 二维码并调用 `QRSyncService` 同步 |
 | `commands/nlp.py` | `NlpService` | 统一管理无前缀自然语言路由（猜歌/开字母、机厅排卡、随心配/完成表/定数表/分数列表、分数计算、运势、别名等） |
 | `commands/score_common.py` | `resolve_lxns_player`, `fetch_mai_all_scores`, `fetch_chu_all_scores`, `prefetch_covers`, `render_image_async` | 落雪/水鱼全量成绩拉取、玩家在线素材拉取、封面并发预取与非阻塞线程池渲染包装 |
+| `commands/prober_ext.py` | `rating_plan_handler`, `player_profile_handler`, `chu_op_handler` | 推分规划与个人分析支持文字模式及渲染失败回退，OP 直接返回文字 |
 | `commands/prober_ext.py` | `collection_handler`, `plate_info_handler`, `ds_history_handler`, `fit_ds_handler`, `mai_b40_handler`, `recent_50_handler`, `song_50_handler`, `custom_best_handler`, `score_list_handler`, `completion_table_handler`, `chu_ds_table_handler`, `rating_trend_handler`, `random_score_handler`, `dan_course_handler`, `random_dan_handler`, `mai_jacket_handler`, `search_handler` | B40 / R50 / 歌50 / 随心配 / 分数列表 / 完成表与定数表 / 底分趋势 / 段位表与随机段位 / 封面快查 / 正则与版本搜歌 |
 | `commands/mai_letter.py` | `LetterGameService` | 舞萌开字母群聊 8 曲限时猜谜游戏（基于 `PendingManager` 统一超时与退出回收） |
 | `commands/arcade.py` | `ArcadeService` | 本地群机厅排卡管理（`j` / `排卡管理` / 自然语言报数） |
