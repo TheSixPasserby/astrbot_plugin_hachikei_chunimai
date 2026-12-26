@@ -155,10 +155,10 @@ def render_completion_table(
     place_sprite(
         canvas,
         load_game_sprite(_ASSETS_DIR, ("chu" if chu else "mai") + "/logo_2027.png"),
-        1306,
-        24,
-        204,
-        118,
+        1302,
+        21,
+        219,
+        129,
     )
     if mode != "ds_table":
         p = completed_count / max(total_count, 1)

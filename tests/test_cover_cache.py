@@ -85,3 +85,50 @@ def test_corrupt_file_and_non_image_response_retry(tmp_path):
     assert len(urls) == 2
     assert asyncio.run(cache.get(42)).size == (10, 10)
     assert len(urls) == 2
+
+
+def test_thumbnail_isolation_replacement_and_cleanup(tmp_path):
+    async def check():
+        cache = _make_cache(tmp_path)
+        path = cache.path(1)
+        Image.new("RGB", (512, 512), "blue").save(path)
+        first, = await cache.get_thumbnails([1])
+        assert first.size == (99, 94)
+        first.close()
+        second, = await cache.get_thumbnails([1])
+        assert second.getpixel((0, 0)) == (0, 0, 255, 255)
+        assert cache._thumbnail.cache_info().hits == 1
+        replacement = tmp_path / "new.png"
+        Image.new("RGB", (512, 512), "red").save(replacement)
+        replacement.replace(path)
+        third, = await cache.get_thumbnails([1])
+        assert third.getpixel((0, 0)) == (255, 0, 0, 255)
+        assert (await cache.get_thumbnails([1], completion=True))[0].size == (96, 96)
+        assert (await cache.get(1)).size == (512, 512)
+        await cache.close()
+        assert cache._thumbnail.cache_info().currsize == 0
+
+    asyncio.run(check())
+
+
+def test_slow_thumbnail_preserves_ready_images_and_shared_download(tmp_path):
+    async def check():
+        cache = CoverCache(tmp_path, game="chunithm")
+        release = asyncio.Event()
+        Image.new("RGB", (128, 128), "green").save(cache.path(2))
+
+        async def delayed(mid):
+            await release.wait()
+            Image.new("RGB", (128, 128), "blue").save(cache.path(mid))
+            return cache.path(mid)
+
+        cache._download_once = delayed
+        a, b, c = await cache.get_thumbnails([1, 2, 2], timeout=0.15)
+        assert a.size == (200, 200) and b.size == c.size == (102, 94)
+        assert not cache._inflight[1].cancelled()
+        release.set()
+        await cache.download(1)
+        assert (await cache.get_thumbnails([1]))[0].size == (102, 94)
+        await cache.close()
+
+    asyncio.run(check())

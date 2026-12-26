@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
 from PIL import ImageFont
@@ -142,4 +143,25 @@ def get_num_font(size: int = 20, bold: bool = True) -> ImageFont.FreeTypeFont | 
         font = get_font(size, bold=bold)
 
     _cache[key] = font
+    return font
+
+_SCORE_FONTS = [(str(_PKG_ROOT / "static/fonts/ChakraPetch-Bold.ttf"), 0)]
+
+
+@lru_cache(maxsize=48)
+def get_score_font(size: int):
+    """英文和分数用窄身街机数字，缺少字体时沿用原有的 Rodin 回退链。"""
+    return _load_first("score", True, _SCORE_FONTS, size) or get_num_font(size)
+
+
+def fit_score_font(text: str, size: int, width: int):
+    """保持成绩的全部有效位数，按实际字宽适配不同平台的回退字体。"""
+    font = get_score_font(size)
+    length = font.getlength(text)
+    if length > width:
+        size = max(1, int(size * width / length))
+        font = get_score_font(size)
+        while size > 1 and font.getlength(text) > width:
+            size -= 1
+            font = get_score_font(size)
     return font

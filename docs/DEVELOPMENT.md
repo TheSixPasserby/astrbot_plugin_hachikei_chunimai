@@ -44,6 +44,14 @@
 UV_OFFLINE=1 uv run --no-project --with-requirements requirements.txt --with pytest python -m pytest tests -q
 ```
 
+#### 分表性能复测
+
+在仓库根目录运行 `python tools/benchmark_boards.py --runs 7`，复用预览脚本的模拟成绩和曲绘。每种分表先绘制一次，再取后续各轮的中位数。分别报告绘制、图片与 Base64 编码、两阶段总耗时及传输体积。各列独立计算中位数。首次绘制可能复用前一张图已加载的素材。结果不包含查分器请求、头像与曲绘下载或消息发送。
+
+命令层通过 `card_to_base64` 编码。至少 50 万像素且边长不超过 65500 的不透明 RGB/RGBA 卡片使用 JPEG 质量 90，关闭色度下采样。其余图片及 JPEG 编码失败时使用 PNG。打开调试日志可查看预取曲绘、排队、绘制与编码耗时。每个游戏最多缓存 128 张缩略图，单张曲绘等待超过 4 秒时本次使用占位图。
+
+每款游戏只缓存最近一张高度不超过 2100 像素的公共底图。两张底图按 1800 像素宽计算合计最多约 29 MiB，不含其他素材缓存。带个人背景框的请求绕过底图缓存。调整布局后同时检查长筛选条件、同曲号不同封面、素材缺失和两名玩家并发出图。
+
 ### 1.5 版本号发布 Checklist
 - 同步更新 [metadata.yaml](../metadata.yaml) 的 `version` 与 [main.py](../main.py) `@register(..., "<version>", ...)`（由 `tests/test_plugin_load.py` 自动检验一致性）。
 - 更新 [CHANGELOG.md](../CHANGELOG.md)，若变更配置项同步修改 [_conf_schema.json](../_conf_schema.json) 与 [README.md](../README.md)。

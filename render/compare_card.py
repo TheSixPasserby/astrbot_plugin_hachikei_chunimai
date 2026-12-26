@@ -110,6 +110,11 @@ def render_compare_card(data: CompareCardData, left_avatar: Image.Image | None =
         return f"{value:,.0f}" if dark else f"{value:.4f}%"
 
     panel((24, 22, 1256, 278))
+    # 左右两侧色带延续到总比分、分级胜率和曲目榜。
+    d.polygon([(26, 45), (516, 45), (463, 182), (26, 182)], fill=left_bg)
+    d.polygon([(1254, 45), (764, 45), (817, 182), (1254, 182)], fill=right_bg)
+    for x, color, step in ((516, left, -53), (764, right, 53)):
+        d.line((x, 45, x+step, 182), fill=color, width=6)
     for a, name, rating, played, x, side, side_color, bg in (
         (left_avatar, data.left_name, data.left_rating, data.left_played, 52, "LEFT", left, left_bg),
         (right_avatar, data.right_name, data.right_rating, data.right_played, 1118, "RIGHT", right, right_bg),
@@ -121,23 +126,23 @@ def render_compare_card(data: CompareCardData, left_avatar: Image.Image | None =
         else:
             text(x + 55, 110, (name.strip() or side)[:1], 42, side_color, anchor="mm", bold=True)
         tx, anchor = (186, "lm") if is_left else (1094, "rm")
-        text(tx, 57, f"{side}   /   PLAYER", 16, side_color, anchor=anchor, numeric=True)
-        text(tx, 94, name or ("左方玩家" if is_left else "右方玩家"), 32,
-             anchor=anchor, width=322, bold=True)
+        text(tx, 64, f"{side}   /   PLAYER", 15, side_color, anchor=anchor, numeric=True)
+        text(tx, 99, name or ("左方玩家" if is_left else "右方玩家"), 32,
+             anchor=anchor, width=286, bold=True)
         rating_text = f"{rating:.2f}" if dark else f"{rating:g}"
-        text(tx, 135, f"Rating {rating_text}", 24, anchor=anchor, width=322, numeric=True)
-        text(tx, 165, f"已玩 {played:,} 谱", 16, muted, anchor=anchor, width=322)
+        text(tx, 138, f"Rating {rating_text}", 24, side_color, anchor=anchor, width=275, numeric=True)
+        text(tx, 166, f"已玩 {played:,} 谱", 16, ink, anchor=anchor, width=322)
     logo = load_game_sprite(_ASSETS_DIR, f"{prefix}/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, 559, 26, 162, 48)
+        place_sprite(canvas, logo, 542, 26, 196, 76)
     else:
         text(640, 50, "X-VERSE-X" if dark else "CiRCLE", 19, muted, anchor="mm", numeric=True)
-    text(640, 103, "VS", 50, anchor="mm", numeric=True)
+    text(640, 119, "VS", 31, anchor="mm", numeric=True)
     rating_delta = f"{data.rating_delta:+.2f}" if dark else f"{data.rating_delta:+g}"
-    pill(545, 152, 190, f"Rating 差 {rating_delta}", track, ink)
-    text(52, 211, f"左胜 {data.left_wins:,}   ·   平 {data.draws:,}   ·   右胜 {data.right_wins:,}",
-         21, bold=True)
-    text(1228, 211, f"共同 {data.common_count:,} 谱", 20, muted, anchor="rm")
+    pill(545, 160, 190, f"Rating 差 {rating_delta}", track, ink)
+    text(52, 211, f"左胜  {data.left_wins:,}", 28, left, bold=True)
+    text(640, 211, f"共同 {data.common_count:,} 谱    ·    平局 {data.draws:,}", 20, muted, anchor="mm")
+    text(1228, 211, f"{data.right_wins:,}  右胜", 28, right, bold=True, anchor="rm")
     width = 1176
     d.rounded_rectangle((52, 240, 1228, 253), 6, fill=track)
     if data.common_count:
@@ -153,9 +158,10 @@ def render_compare_card(data: CompareCardData, left_avatar: Image.Image | None =
     text(52, 327, "01   /   LEVEL HEAD-TO-HEAD", 15, left, numeric=True)
     text(52, 364, "各等级交锋", 29, bold=True)
     text(1228, 363, "平均差 = 左方 − 右方" + ("（分）" if dark else "（百分点）"), 17, muted, anchor="rm")
+    d.rounded_rectangle((42, 390, 1238, 429), 12, fill=track)
     for x, label in ((53, "等级"), (164, "共同谱"), (321, "左胜"), (640, "胜负分布"),
                      (958, "右胜"), (1061, "平局"), (1190, "平均差")):
-        text(x, 410, label, 15, muted, anchor="lm" if x==53 else "mm")
+        text(x, 410, label, 17, ink, anchor="lm" if x==53 else "mm")
     levels = {r["level"]: r for r in data.level_duels}
     for i, lv in enumerate(("12", "12+", "13", "13+", "14", "14+", "15")):
         y = 447 + i * 35
@@ -165,12 +171,12 @@ def render_compare_card(data: CompareCardData, left_avatar: Image.Image | None =
         text(52, y, lv, 21, numeric=True)
         for x, v, col in ((164, n, ink), (321, lw, left), (958, rw, right), (1061, ties, muted)):
             text(x, y, str(v) if n else "-", 17, col, numeric=True, anchor="mm")
-        d.rounded_rectangle((366, y-4, 914, y+4), 4, fill=track)
+        d.rounded_rectangle((366, y-6, 914, y+6), 4, fill=track)
         if n:
             for span, direction, col in ((lw, -1, left), (rw, 1, right)):
                 if span:
                     end = 640 + direction * max(1, round(274 * span / n))
-                    d.rounded_rectangle((min(end,640), y-4, max(end,640), y+4), 4, fill=col)
+                    d.rounded_rectangle((min(end,640), y-6, max(end,640), y+6), 4, fill=col)
         d.line((640, y-7, 640, y+7), fill=muted)
         text(1228, y, diff(r["mean_delta"], average=True) if n else "-", 17, anchor="rm", numeric=True)
 
@@ -180,8 +186,9 @@ def render_compare_card(data: CompareCardData, left_avatar: Image.Image | None =
         (648, losses, "03   /   REVENGE LIST", "复仇名单", right, right_bg),
     ):
         panel((x, list_y, x + 608, bottom))
-        text(x+26, list_y+28, kicker, 14, color, numeric=True)
-        text(x+26, list_y+64, heading, 28, bold=True)
+        d.rounded_rectangle((x+22, list_y+20, x+29, list_y+73), 3, fill=color)
+        text(x+43, list_y+28, kicker, 15, color, numeric=True)
+        text(x+43, list_y+64, heading, 28, bold=True)
         if not rows_data:
             message = "暂无共同谱面" if not data.common_count else "此榜暂无曲目"
             text(x+304, list_y+128, message, 21, muted, anchor="mm")

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- 舞萌和中二分表新增难度构成及分区统计，突出前三名。舞萌曲卡按难度配色，中二保留原版难度框。单曲卡在没有个人成绩时展示物量分布。
+- 分表复用公共背景和空白难度框，玩家信息仅绘制到独立副本。分表和单曲卡使用 Chakra Petch Bold 显示成绩，按字宽调整字号。
+- 本地缓存曲绘缩略图，完成表和定数表只读取当前页曲绘。大幅不透明卡片使用原尺寸 JPEG（质量 90、4:4:4），以轻微有损压缩减少编码耗时和发送体积。可用 `python tools/benchmark_boards.py` 离线复测。
+
 - 修复 `maimai-py` 扫码同步因 `maimai-ffi 0.7.1` Aime Chime 鉴权过期触发 `AimeServerError: UnknownError (errorID: 54)` 的问题：升级依赖至 `maimai-py==1.7.0`（含 `maimai-ffi==0.7.2` 与舞萌 DX 2027 适配），并在 `clients/qr_sync.py` 增加 `errorID: 54` 精准提示与宿主 SOCKS 环境变量容错。
 - 移除机厅排卡的 6 条命令、群聊报数和本地存储逻辑。街机二维码扫码同步不受影响。
 

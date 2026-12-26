@@ -10,11 +10,12 @@ import asyncio
 import os
 import secrets
 import time
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from ..core.http import BaseHTTPClient
 from ..core.logging import get_logger
@@ -41,6 +42,12 @@ def _open_rgba(path: Path) -> Image.Image:
         return im.convert("RGBA")
 
 
+def _read_thumbnail(path: Path, size: tuple[int, int], revision: tuple[int, int, int]) -> Image.Image:
+    """revision 只参与缓存键，原子替换曲绘后自动失效。"""
+    with Image.open(path) as source:
+        return ImageOps.fit(source.convert("RGBA"), size, method=Image.Resampling.LANCZOS)
+
+
 class CoverCache(BaseHTTPClient):
     """封面下载 + 永久本地缓存。
 
@@ -65,6 +72,8 @@ class CoverCache(BaseHTTPClient):
         self._lxns = lxns
         self._semaphore = asyncio.Semaphore(max(1, concurrency))
         self._inflight: dict[int, asyncio.Task[Path]] = {}
+        # 仅限公共曲绘，每个游戏最多 128 张约 100px 的小图，约 4.7 MiB。
+        self._thumbnail = lru_cache(maxsize=128)(_read_thumbnail)
 
     def path(self, song_id: int) -> Path:
         return self.cover_dir / f"{song_id}.png"
@@ -98,6 +107,38 @@ class CoverCache(BaseHTTPClient):
         imgs = await asyncio.gather(*(self.get(mid) for mid in unique_ids))
         img_map = dict(zip(unique_ids, imgs))
         return [img_map[mid] for mid in song_ids]
+
+    async def get_thumbnails(self, song_ids: list[int], *, completion: bool = False,
+                             timeout: float = 4.0) -> list[Image.Image]:
+        """批量准备分表曲绘。慢下载可继续填充磁盘缓存，不阻塞本次出图。"""
+        size = (96, 96) if completion else (102, 94) if self.game == "chunithm" else (99, 94)
+
+        def read(path: Path) -> Image.Image:
+            st = path.stat()
+            return self._thumbnail(path, size, (st.st_ino, st.st_mtime_ns, st.st_size)).copy()
+
+        async def fetch(mid: int) -> Image.Image:
+            path = self.path(mid)
+            try:
+                return await asyncio.to_thread(read, path)
+            except OSError as exc:
+                refresh = not isinstance(exc, FileNotFoundError)
+            try:
+                await self.download(mid, refresh=refresh)
+                return await asyncio.to_thread(read, path)
+            except (OSError, RuntimeError, ValueError):
+                return _placeholder()
+
+        async def bounded(mid: int) -> Image.Image:
+            try:
+                return await asyncio.wait_for(fetch(mid), timeout)
+            except asyncio.TimeoutError:
+                return _placeholder()
+
+        unique = list(dict.fromkeys(song_ids))
+        results = await asyncio.gather(*(bounded(mid) for mid in unique))
+        by_id = dict(zip(unique, results))
+        return [by_id[mid] for mid in song_ids]
 
     async def _download_once(self, song_id: int) -> Path:
         async with self._semaphore:
@@ -150,6 +191,7 @@ class CoverCache(BaseHTTPClient):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        self._thumbnail.cache_clear()
         await super().close()
 
     def _candidate_urls(self, song_id: int) -> list[str]:

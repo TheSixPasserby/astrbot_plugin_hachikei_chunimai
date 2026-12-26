@@ -37,8 +37,25 @@ def image_to_base64(img: Image.Image, fmt: str = "PNG") -> str:
     ``base64://`` 前缀。若这里再带前缀会产生重复前缀 bug。
     """
     buf = BytesIO()
-    img.save(buf, fmt)
-    return base64.b64encode(buf.getvalue()).decode()
+    # 大图采用更快的无损压缩，保留原始色彩与透明通道。
+    options = {"compress_level": 3} if fmt.upper() == "PNG" and img.width * img.height >= 1_000_000 else {}
+    img.save(buf, fmt, **options)
+    return base64.b64encode(buf.getbuffer()).decode("ascii")
+
+
+def card_to_base64(img: Image.Image) -> str:
+    """大幅不透明卡片按原尺寸传输，保留彩色细字的完整色度采样。"""
+    if (img.mode not in ("RGB", "RGBA") or img.width * img.height < 500_000
+            or max(img.size) > 65500 or "transparency" in img.info
+            or (img.mode == "RGBA" and img.getchannel("A").getextrema()[0] < 255)):
+        return image_to_base64(img)
+    try:
+        with BytesIO() as buf:
+            rgb = img if img.mode == "RGB" else img.convert("RGB")
+            rgb.save(buf, "JPEG", quality=90, subsampling=0)
+            return base64.b64encode(buf.getbuffer()).decode("ascii")
+    except (OSError, ValueError, KeyError):
+        return image_to_base64(img)
 
 
 def pie_chart(

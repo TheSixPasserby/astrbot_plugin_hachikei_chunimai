@@ -25,7 +25,8 @@ from .canvas import (
     build_layered_background,
     draw_ambient_card_base,
     draw_footer_bar,
-    draw_frosted_panel,
+    draw_score_section,
+    tiled_background,
     draw_profile,
     draw_rating_table,
     place_sprite,
@@ -34,7 +35,7 @@ from .canvas import (
     truncate_text,
 )
 from .emoji import sanitize_emoji
-from .font import get_font, get_num_font
+from .font import fit_score_font, get_font, get_num_font, get_score_font
 from .sprites import (
     chu_rating_word_key,
     chu_trophy_index,
@@ -108,32 +109,25 @@ class B30PlayerMeta:
     theme: str = "xversex"
 
 
-@lru_cache(maxsize=4)
-def _load_asset_image(filename: str) -> Image.Image | None:
-    return _sprite(filename)
+def _compose_background(assets, width, height):
+    raw = load_game_sprite(assets, "chu/bg_xversex_recents.jpg") or load_game_sprite(assets, "chu/bg_verse_portrait.jpg")
+    banner = load_game_sprite(assets, "chu/bg_xversex_new.jpg") or load_game_sprite(assets, "chu/bg_verse_wide.jpg")
+    return build_layered_background(
+        width, height, raw_bg=tiled_background(raw, width, height), raw_banner=banner,
+        fallback_stops=((11, 18, 40), (18, 32, 66), (25, 42, 78), (15, 23, 50)),
+        veil_rgba=(10, 18, 44, 118), banner_alpha=215,
+    )
+
+
+@lru_cache(maxsize=1)
+def _load_asset_image(assets, width, height):
+    return _compose_background(assets, width, height)
 
 
 def _build_background(width: int, height: int) -> Image.Image:
-    """构建中二节奏 2027（X-VERSE-X）双层背景（素材缺失时无缝降级为极光渐变）。"""
-    raw_bg = _load_asset_image("bg_xversex_recents.jpg") or _load_asset_image("bg_verse_portrait.jpg")
-    if raw_bg and raw_bg.width > raw_bg.height:
-        tile = raw_bg.resize((width, round(width * raw_bg.height / raw_bg.width)), Image.Resampling.LANCZOS)
-        tiled = Image.new("RGBA", (width, height))
-        for y in range(0, height, tile.height):
-            tiled.paste(tile, (0, y))
-            tile = tile.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
-        raw_bg = tiled
-    raw_banner = _load_asset_image("bg_xversex_new.jpg") or _load_asset_image("bg_verse_wide.jpg")
-    return build_layered_background(
-        width,
-        height,
-        raw_bg=raw_bg,
-        raw_banner=raw_banner,
-        fallback_stops=((11, 18, 40), (18, 32, 66), (25, 42, 78), (15, 23, 50)),
-        veil_rgba=(10, 18, 44, 118),
-        banner_max_h=300,
-        banner_alpha=215,
-    )
+    if height > 2100:
+        return _compose_background(_ASSETS_DIR, width, height)
+    return _load_asset_image(_ASSETS_DIR, width, height).copy()
 
 
 def _select_table_ds_rows(floor_ra: float) -> list[float]:
@@ -196,7 +190,7 @@ def _draw_header(
     plate = meta.nameplate or _sprite("plate_default.png")
     avatar = meta.avatar or _sprite("char_default.png") or render_chu_default_avatar(174)
     draw_profile(canvas, margin, left, plate, avatar, dark=True)
-    place_sprite(canvas, _sprite("logo_2027.png"), margin+left-246, 44, 232, 118)
+    place_sprite(canvas, _sprite("logo_2027.png"), margin+left-248, 35, 238, 134)
     draw = ImageDraw.Draw(canvas)
     if meta.trophy_text:
         bar = _sprite(f"trophy/{chu_trophy_index(meta.trophy_color)}.png")
@@ -223,8 +217,8 @@ def _draw_header(
             canvas.alpha_composite(render_chu_rating_plate(rating), (x, 135))
     if meta.over_power:
         op = f"OP {meta.over_power:.2f} ({meta.over_power_progress:.2f}%)"
-        draw.rounded_rectangle((x+276, 143, x+520, 180), 15, fill="#183761")
-        draw.text((x+398, 161), op, font=get_font(17, bold=True), anchor="mm", fill="#acf4ff")
+        draw.rounded_rectangle((x+276, 143, x+488, 180), 15, fill="#183761")
+        draw.text((x+382, 161), op, font=get_font(16, bold=True), anchor="mm", fill="#acf4ff")
     labels = {"overall": "O30", "best": "B30", "new": "N20", "recent": "R10", "selection": "S10"}
     kinds = {_section_kind(title) for title, _ in sections}
     if "recent50" in kinds:
@@ -254,57 +248,21 @@ def _draw_section_banner(
     margin: int,
     kind: str,
 ) -> int:
-    banner_h = 54
-    x1, x2 = margin, width - margin
-
-    if kind == "new":
-        accent_stops = ((251, 191, 36), (249, 115, 22))
-        outline = (253, 224, 71, 145)
-    elif kind == "selection":
-        accent_stops = ((192, 132, 252), (244, 114, 182))
-        outline = (232, 121, 249, 145)
-    else:
-        accent_stops = ((34, 211, 238), (99, 102, 241))
-        outline = (103, 232, 249, 145)
-
-    draw_frosted_panel(
-        canvas,
-        (x1, y, x2, y + banner_h),
-        radius=16,
-        fill=(15, 23, 48, 228),
-        outline=outline,
-        shadow_color=(2, 6, 23),
-        shadow_alpha=85,
-    )
-    draw = ImageDraw.Draw(canvas)
-
-    bar = make_gradient_rect(10, banner_h - 18, accent_stops, angle="v", radius=5)
-    canvas.alpha_composite(bar, (x1 + 14, y + 9))
-
-    cy = y + banner_h // 2
-    title_font = get_font(22, bold=True)
-    draw.text((x1 + 36, cy), sanitize_emoji(sec_title), font=title_font, fill=(248, 250, 252, 255), anchor="lm")
-
+    stats = []
     if scores:
         vals = [s.rating for s in scores]
-        avg_ra = sum(vals) / len(vals)
-        max_ra = max(vals)
-        min_ra = min(vals)
-        stats_chips = [
-            (f"均值 {avg_ra:.2f}", tint_dark((6, 182, 212), 0.25), (165, 243, 252, 255), (34, 211, 238, 170)),
-            (f"最高 {max_ra:.2f}", tint_dark((245, 158, 11), 0.22), (254, 240, 138, 255), (251, 191, 36, 170)),
-            (f"地板 {min_ra:.2f}", tint_dark((168, 85, 247), 0.25), (233, 213, 255, 255), (192, 132, 252, 170)),
-        ]
-        chip_font = get_font(15, bold=True)
-        rx = x2 - 14
-        for text, c_bg, c_fg, c_border in reversed(stats_chips):
-            cw = int(draw.textlength(text, font=chip_font)) + 26
-            cx1 = rx - cw
-            draw.rounded_rectangle([cx1, y + 11, rx, y + banner_h - 11], radius=16, fill=c_bg, outline=c_border[:3], width=1)
-            draw.text(((cx1 + rx) // 2, cy), text, font=chip_font, fill=c_fg, anchor="mm")
-            rx = cx1 - 10
+        stats = [("谱面", str(len(vals))), ("均值", f"{sum(vals)/len(vals):.2f}"),
+                 ("最高", f"{max(vals):.2f}"), ("地板", f"{min(vals):.2f}")]
+    color = {"new": "#ffcd62", "selection": "#efabff"}.get(kind, "#64e5f2")
+    return draw_score_section(canvas, margin, y, width, sanitize_emoji(sec_title), stats,
+                              levels=[s.level_index for s in scores],
+                              color=color, dark=True)
 
-    return banner_h
+
+@lru_cache(maxsize=5)
+def _chart_frame(assets, level):
+    frame = load_game_sprite(assets, f"chu/frame/{level}.png")
+    return frame.resize((332, 141), Image.Resampling.LANCZOS) if frame else None
 
 
 def _draw_score_card(
@@ -318,34 +276,27 @@ def _draw_score_card(
     w: int,
     h: int,
 ) -> None:
-    frame = _sprite(f"frame/{min(score.level_index, 4)}.png")
+    frame = _chart_frame(_ASSETS_DIR, min(score.level_index, 4))
     if frame:
-        card = frame.resize((332, 141), Image.Resampling.LANCZOS)
+        card = frame.copy()
         draw = ImageDraw.Draw(card)
         if cover:
             card.alpha_composite(round_clip(cover, (102, 94), 2), (8, 10))
         else:
             draw.text((59, 57), "NO IMG", font=get_font(15), fill="#42516d", anchor="mm")
-        draw.rounded_rectangle((9, 11, 46, 32), 5, fill="#132342")
-        draw.text((27, 21), f"#{rank_num}", font=get_num_font(13), fill="white", anchor="mm")
+        marker = {1: "#ffdf69", 2: "#ccedff", 3: "#ffb782"}.get(rank_num, "#132342")
+        draw.rounded_rectangle((9, 11, 46, 32), 5, fill=marker)
+        draw.text((27, 21), f"#{rank_num}", font=get_score_font(16), fill="#162343" if rank_num <= 3 else "white", anchor="mm")
         if score.level_index == 5:
             tag = make_gradient_rect(102, 21, ((91, 235, 246), (255, 159, 222)), radius=3)
             card.alpha_composite(tag, (226, 44))
             draw.text((277, 54), "WORLD'S END", font=get_font(12, bold=True), fill="#182447", anchor="mm")
-        font = get_font(18, bold=True)
-        title = truncate_text(draw, sanitize_emoji(score.title or "?"), font, 201)
+        font = get_font(19, bold=True)
+        title = truncate_text(draw, " ".join(sanitize_emoji(score.title or "?").splitlines()), font, 201)
         draw.text((118, 24), title, font=font, fill="white", anchor="lm", stroke_width=1, stroke_fill="#243355")
         number = f"{score.score:,}" if score.score is not None else "?"
-        if score.score is not None:
-            font = get_num_font(17)
-            for sz in (21, 20, 19, 18, 17):
-                cand = get_num_font(sz)
-                if draw.textlength(number, font=cand) <= 98:
-                    font = cand
-                    break
-        else:
-            font = get_font(21)
-        draw.text((118, 61), number, font=font, fill="white", anchor="lm", stroke_width=1, stroke_fill="#243355")
+        font = fit_score_font(number, 22, 100)
+        draw.text((118, 59), number, font=font, fill="white", anchor="lm", stroke_width=1, stroke_fill="#192648")
         key = _resolve_rank_key(score)
         rank = _sprite(f"rank/{key}.png") or render_rank_badge(key)
         place_sprite(card, rank, 118, 78, 99, 18)
@@ -359,11 +310,16 @@ def _draw_score_card(
                 icon = _sprite(f"icon/{key}.png") or fallback(value)
                 place_sprite(card, icon, *next(positions), 88, 16)
         ds = f"{score.ds:.1f}" if score.ds is not None else "?"
-        draw.text((263, 118), f"{ds} → {score.rating:.2f}", font=get_font(15, bold=True),
-                  fill="#19274b", anchor="mm")
-        shadow = Image.new("RGBA", (w, h), (5, 8, 24, 95))
-        canvas.alpha_composite(shadow, (x, y+4))
-        canvas.alpha_composite(card.resize((w, h), Image.Resampling.LANCZOS), (x, y))
+        rating = f"{score.rating:.2f}"
+        draw.text((218, 118), ds, font=fit_score_font(ds, 16, 34), fill="#304263", anchor="lm")
+        draw.text((260, 118), "→", font=get_font(15, True), fill="#304263", anchor="mm")
+        draw.text((317, 118), rating, font=fit_score_font(rating, 18, 46), fill="#142448", anchor="rm")
+        draw.line((8, 105, 322, 105), fill="#bccce4", width=2)
+        shadow = Image.new("RGBA", (max(1, w-12), max(1, h-12)), (5, 8, 24, 135))
+        canvas.alpha_composite(shadow, (x+6, y+9))
+        if card.size != (w, h):
+            card = card.resize((w, h), Image.Resampling.LANCZOS)
+        canvas.alpha_composite(card, (x, y))
         return
 
     diff_color, diff_text_color, diff_border, bar_rgba, _diff_tag = _CHU_DIFF_STYLES.get(score.level_index, _DEFAULT_DIFF)
@@ -431,7 +387,7 @@ def _draw_score_card(
 
     # Row 1: 曲名（白字高对比截断）
     title_font = get_font(16, bold=True)
-    title_str = truncate_text(draw, sanitize_emoji(score.title or "?"), title_font, avail_w)
+    title_str = truncate_text(draw, " ".join(sanitize_emoji(score.title or "?").splitlines()), title_font, avail_w)
     draw.text((rx, y + 12), title_str, font=title_font, fill=(248, 250, 252, 255), anchor="lt")
 
     # Row 2: 拆分 7 位千分位大号分数（高位纯白，后 3 位按高分档位发光着色）

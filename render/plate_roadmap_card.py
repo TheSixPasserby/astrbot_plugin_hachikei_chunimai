@@ -195,7 +195,7 @@ def render_plate_roadmap_card(
         place_sprite(canvas, plate_image.convert("RGBA"), 604, 50, 404, 101)
     logo = load_game_sprite(_ASSETS_DIR, f"{art}/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, 1035, 42, 177, 89)
+        place_sprite(canvas, logo, 1018, 32, 218, 126)
     else:
         _text(d, 1214, 81, edition, 22, colors.accent, number=True, anchor="rm")
 

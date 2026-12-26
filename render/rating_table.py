@@ -68,7 +68,7 @@ def render_rating_table_card(data: RatingMatrixData) -> Image.Image:
     label(70, 116, data.subtitle, 22, muted, anchor="lm", limit=865)
     logo = load_game_sprite(ASSETS_DIR, f"{folder}/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, 954, 41, 235, 96)
+        place_sprite(canvas, logo, 946, 33, 262, 112)
 
     label(112, 214, "定数", 26, ink)
     label(112, 260, "DS", 20, muted, numeric=True)

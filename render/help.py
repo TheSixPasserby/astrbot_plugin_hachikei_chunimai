@@ -81,7 +81,7 @@ def render_help(sections: dict, current_game: str = "maimai",
         label(68, 176 + 29*i, f"0{i+1}", 18, cmd, True)
         label(112, 176 + 29*i, hint, 20, muted)
     logo = load_game_sprite(_ASSETS_DIR, ("chu" if dark else "mai") + "/logo_2027.png")
-    place_sprite(image, logo, 916, 48, 376, 190)
+    place_sprite(image, logo, 854, 38, 445, 216)
 
     for x, y, height, index, section in cards:
         panel((x, y, x+638, y+height))

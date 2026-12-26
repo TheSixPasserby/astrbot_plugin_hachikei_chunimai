@@ -142,16 +142,16 @@ def render_ginfo_card(data: GinfoCardData, cover: Image.Image | None = None) -> 
     # Logo top-right
     logo = load_game_sprite(_ASSETS_DIR, "mai/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, w - pad - 156, pad + 18, 134, 62)
+        place_sprite(canvas, logo, w - pad - 185, pad + 12, 166, 115)
 
     tx = cx + csz + 26
-    max_tw = w - pad - tx - 165
+    max_tw = w - pad - tx - 198
     d.text((tx, pad + 26), "GLOBAL STATS · 全服统计", fill=_MUTED, font=get_font(16), anchor="lt")
     title = truncate_text(d, data.title, get_font(34), max_tw)
     d.text((tx, pad + 54), title, fill=_INK, font=get_font(34), anchor="lt")
 
     meta_line = f"{data.artist or '-'}" + (f"  ·  谱师: {data.charter}" if data.charter else "")
-    d.text((tx, pad + 102), truncate_text(d, meta_line, get_font(18), max_tw + 140), fill=_MUTED, font=get_font(18), anchor="lt")
+    d.text((tx, pad + 102), truncate_text(d, meta_line, get_font(18), max_tw), fill=_MUTED, font=get_font(18), anchor="lt")
 
     # Pills row 1: diff + level + ID
     px = tx

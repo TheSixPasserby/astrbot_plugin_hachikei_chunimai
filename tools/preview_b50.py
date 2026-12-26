@@ -40,8 +40,7 @@ def _mock_cover(c1: tuple[int, int, int], c2: tuple[int, int, int]) -> Image.Ima
     return im
 
 
-def main() -> int:
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/b50_preview.png")
+def sample_data(theme="circle"):
 
     sample_titles = [
         "系ぎて", "SUPER AMBULANCE", "マツヨイナイトバグ", "Love's Theme of BADASS ～バッド・アス 愛のテーマ～",
@@ -122,18 +121,18 @@ def main() -> int:
     total_rating = int(sum(s.rating for s in sd) + sum(s.rating for s in dx))
     meta = B50PlayerMeta(
         prober="lxns",
-        theme=sys.argv[2] if len(sys.argv) > 2 else "circle",
-        course_rank=13 if sys.argv[2:3] == ["magical"] else 22,
+        theme=theme,
+        course_rank=13 if theme == "magical" else 22,
         class_rank=17,
         trophy_text="CiRCLE PLUS 玩家",
     )
-    img = render_b50(
-        "HachiKei 示例",
-        total_rating,
-        [("旧版本 BEST 35", sd), ("当前版本 BEST 15", dx)],
-        covers,
-        meta=meta,
-    )
+    return total_rating, [("旧版本 BEST 35", sd), ("当前版本 BEST 15", dx)], covers, meta
+
+
+def main() -> int:
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/b50_preview.png")
+    rating, sections, covers, meta = sample_data(sys.argv[2] if len(sys.argv) > 2 else "circle")
+    img = render_b50("HachiKei 示例", rating, sections, covers, meta=meta)
     img.convert("RGB").save(out, quality=92)
     print(f"B50 图已生成：{out} ({img.width}x{img.height})")
     return 0

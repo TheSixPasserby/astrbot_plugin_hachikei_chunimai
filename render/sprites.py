@@ -11,7 +11,15 @@ def load_game_sprite(assets_dir: Path, rel_path: str) -> Image.Image | None:
         return None
     try:
         with Image.open(assets_dir / "game" / rel_path) as image:
-            return image.convert("RGBA")
+            sprite = image.convert("RGBA")
+            if Path(rel_path).name.startswith("logo_"):
+                # 国服 Logo 四周有透明画布和极淡的边缘噪点。只用阈值定位，保留原始抗锯齿像素。
+                bounds = sprite.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
+                if bounds:
+                    x0, y0, x1, y1 = bounds
+                    sprite = sprite.crop((max(0, x0-3), max(0, y0-3),
+                                          min(sprite.width, x1+3), min(sprite.height, y1+3)))
+            return sprite
     except (OSError, ValueError):
         return None
 

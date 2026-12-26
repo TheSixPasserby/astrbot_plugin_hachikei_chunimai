@@ -1,4 +1,6 @@
 import asyncio
+import base64
+from io import BytesIO
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 import pytest
@@ -246,8 +248,13 @@ def test_df(rt):
     ],
 )
 def test_real_offline_image(rt, fn, text):
-    out = run(getattr(ext, fn + "_handler")(Event(text), rt))
-    assert out[0].startswith("pic:iVBOR")
+    event = Event(text)
+    event.base64_image = lambda payload: payload
+    payload, = run(getattr(ext, fn + "_handler")(event, rt))
+    with Image.open(BytesIO(base64.b64decode(payload, validate=True))) as img:
+        assert img.format == "JPEG"
+        img.load()
+        assert img.width * img.height >= 500_000
 
 
 def test_split_and_full():
@@ -315,3 +322,14 @@ def test_architecture():
                 assert module.split(".")[0] not in layers[index + 1 :], path
                 if layer == "render":
                     assert module.split(".")[0] not in ("clients", "data") or module == "data.unified"
+
+
+def test_table_fetches_only_visible_covers(monkeypatch):
+    charts = [dict(song_id=i, title=str(i), diff_index=3, ds=14.8) for i in range(1, 242)]
+    history = NS(load=lambda game: {"jp_latest": "CiRCLE"},
+                 list_jp_ds_charts=lambda game, level: charts)
+    cache = NS(get_thumbnails=AsyncMock(return_value=[None]))
+    monkeypatch.setattr(ext, "render_image_async", AsyncMock(return_value="ok"))
+    asyncio.run(ext.table_result(Event(""), None, cache, ext.MAI, "日服 14+ 2",
+                                 rt=NS(ds_history=history)))
+    cache.get_thumbnails.assert_awaited_once_with([241], completion=True)

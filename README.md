@@ -17,7 +17,8 @@
 - **官方高清游戏素材 B50 / B30 与个性化外观（舞萌DX 2027 & 中二节奏 2027）**
   - **maimai B50 / AP50 / B40 / R50**：1800px 宽 5 列网格，默认采用 **舞萌DX 2027（CiRCLE）** 视觉（支持 `设置主题 circle/prism/magical` 切换），全面使用官方高清素材：**CiRCLE 2027 新版评级图标**、**CiRCLE PLUS 原版 Rating 框 + 官方数字图集 + 14000+ 右侧 1~4★ 勋章星标**（含 16000+ 虹·極 `kiwami`）、官方 FC-AP/FS-FDX-SYNC/DX 星标/段位牌/友人对战阶级/谱面类型贴图；并发拉取 `assets2.lxns.net` 真实玩家头像、姓名框与背景框（缺失素材时自动回退至 3x 矢量徽章与渐变背景）。
   - **CHUNITHM B30**：采用 **中二节奏 2027（X-VERSE-X）** 官方壁纸与 `中二节奏 2027` Logo、6 难度含黑红 `ULTIMA` 与 `WORLD'S END` 官方卡片底框、官方称号条、Class Emblem、原版 `RATING` 数字图集（含 17.00+ `kiwami`）及评级/达成贴图，自动展示 Best 30、New Best 20 与 Selection 10。
-  - **原版街机字体**：内置 `FOT-RodinNTLGPro-EB`（原版 SEGA 街机数字体）与 `ResourceHanRoundedCN`（全覆盖简中/日文思源柔黑圆体），在 Linux/Docker/macOS/Windows 下呈现一致的街机排版。
+  - **街机字体**：分表和单曲卡的成绩使用 [Chakra Petch Bold](https://github.com/google/fonts/tree/main/ofl/chakrapetch)（[OFL 许可证](static/fonts/ChakraPetch-OFL.txt)），中日文曲名使用资源圆体 ResourceHanRoundedCN，英文徽章及备用数字使用 FOT-RodinNTLGPro-EB。字体随插件本地加载。
+  - **图片发送**：大幅不透明卡片使用原分辨率 JPEG（质量 90、4:4:4 色度采样），小图、透明图及单独发送的原始曲绘保留 PNG。
   - 两款分表顶部均内置 **动态推分速查表**，且渲染异常时无缝回退 Markdown 表格。
 - **通用「随心配」筛选、高清完成表/定数表与底分趋势图**
   - 支持舞萌与中二双游戏自由组合分类、全版本代号（含 2026 彩/镜/丸/环/圆/魔及 CHUNITHM AIR~X-VERSE）、谱师、难度、等级/定数、成绩状态（`寸`/`锁`/`名刀`/`理论`/`大将`/`将`/`极`/`神`/`舞舞`/`霸`/`1~5星`/`牛逼`/`越级`/`纯X`/`仅X`）及 `理想`/`拟合`/`随机`/`全`/`含new` 修饰符。

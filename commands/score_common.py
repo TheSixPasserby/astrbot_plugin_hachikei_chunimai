@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import re
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..core.logging import get_logger
-from ..render.image_utils import image_to_base64
+from ..render.image_utils import card_to_base64
 
 from dataclasses import dataclass, field
 from ..data.filters import ALL_VERSIONS, CHU_VERSIONS, chu_version
@@ -81,12 +82,19 @@ async def prefetch_covers(
     cover_cache: CoverCache | None,
     scores: list,
     music_id_fn: Callable[[Any], int] = lambda s: s.music_id,
+    *,
+    completion: bool = False,
 ) -> dict[int, object]:
     """并发预取封面，返回 ``music_id -> PIL.Image``。"""
     if not cover_cache or not scores:
         return {}
-    ids = [music_id_fn(s) for s in scores]
-    imgs = await cover_cache.get_many(ids)
+    ids = list(dict.fromkeys(music_id_fn(s) for s in scores))
+    start = perf_counter()
+    if hasattr(cover_cache, "get_thumbnails"):
+        imgs = await cover_cache.get_thumbnails(ids, completion=completion)
+    else:
+        imgs = await cover_cache.get_many(ids)
+    logger.debug(f"预取曲绘 {len(ids)} 张，耗时 {(perf_counter()-start)*1000:.0f} ms")
     return dict(zip(ids, imgs))
 
 
@@ -98,10 +106,20 @@ async def render_image_async(
 ) -> str | None:
     """在工作线程中执行图片渲染并编码为纯 base64 字符串，失败返回 None。"""
 
+    queued = perf_counter()
+
     def _sync() -> str | None:
         try:
+            start = perf_counter()
             img = render_fn(*args, **kwargs)
-            return image_to_base64(img)
+            drawn = perf_counter()
+            payload = card_to_base64(img)
+            logger.debug(
+                f"图片准备完成 {img.width}×{img.height}，排队 {(start-queued)*1000:.0f} ms，"
+                f"绘制 {(drawn-start)*1000:.0f} ms，编码 {(perf_counter()-drawn)*1000:.0f} ms，"
+                f"Base64 {len(payload)/1024:.0f} KiB"
+            )
+            return payload
         except Exception as e:
             logger.warning(f"{label}渲染失败: {e}")
             return None
@@ -228,14 +246,15 @@ async def lxns_bundle(rt, event, game, endpoint="scores", friend_code=None):
         if isinstance(emblem, dict):
             meta.class_emblem_base = int(emblem.get("base") or 0)
             meta.class_emblem_medal = int(emblem.get("medal") or 0)
-    meta.avatar, meta.nameplate = await asyncio.gather(
+    meta.avatar, meta.nameplate, frame = await asyncio.gather(
         fetch_player_asset(
             cache, game, "character" if chu else "icon", p.get("character" if chu else "icon")
         ),
         fetch_player_asset(cache, game, "plate", p.get("name_plate")),
+        fetch_player_asset(cache, game, "frame", None if chu else p.get("frame")),
     )
     if not chu:
-        meta.frame = await fetch_player_asset(cache, game, "frame", p.get("frame"))
+        meta.frame = frame
     return MaiPlayerBundle(
         p.get("name") or "玩家",
         p.get("rating") or 0,

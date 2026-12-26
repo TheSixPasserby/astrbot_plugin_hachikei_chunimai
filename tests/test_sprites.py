@@ -97,3 +97,18 @@ def test_chu_frames_and_worlds_end():
         label = img.crop((x+230, y+45, x+320, y+64)).convert("RGB")
         original = frame.crop((230, 45, 320, 64)).convert("RGB")
         assert bool(ImageChops.difference(label, original).getbbox()) == (i == 5)
+
+
+def test_logo_trims_faint_padding_without_clipping_edges(tmp_path):
+    game = tmp_path / "game"
+    game.mkdir()
+    image = Image.new("RGBA", (80, 50), (0, 0, 0, 3))
+    image.paste("white", (25, 10, 55, 40))
+    image.putpixel((24, 20), (240, 10, 30, 7))
+    image.save(game / "logo_test.png")
+    image.save(game / "plate.png")
+
+    logo = sprites.load_game_sprite(tmp_path, "logo_test.png")
+    assert logo.size == (36, 36)
+    assert logo.getpixel((2, 13)) == image.getpixel((24, 20))
+    assert sprites.load_game_sprite(tmp_path, "plate.png").size == image.size

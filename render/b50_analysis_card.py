@@ -7,7 +7,7 @@ from typing import TypedDict
 
 from PIL import Image, ImageDraw
 
-from .canvas import ASSETS_DIR, build_layered_background, draw_frosted_panel, place_sprite, round_clip, truncate_text
+from .canvas import ASSETS_DIR, build_layered_background, draw_frosted_panel, draw_player_banner, truncate_text
 from .font import get_font, get_num_font
 from .sprites import load_game_sprite
 
@@ -64,7 +64,6 @@ def render_best_analysis_card(data: BestAnalysisCardData, avatar: Image.Image | 
     if data.game not in ("maimai", "chunithm"):
         raise ValueError("game 必须是 maimai 或 chunithm")
     dark = data.game == "chunithm"
-    game = "chu" if dark else "mai"
     width, height = 1280, 1040
     canvas = build_layered_background(
         width, height,
@@ -95,41 +94,16 @@ def render_best_analysis_card(data: BestAnalysisCardData, avatar: Image.Image | 
             value = truncate_text(d, value, font, limit)
         d.text((x, y), value, font=font, fill=color, anchor=anchor)
 
-    def pill(x, y, value, max_label=101):
-        label = truncate_text(d, " ".join(value.splitlines()), get_font(16, True), max_label)
-        tw = int(d.textlength(label, font=get_font(16, True))) + 24
-        d.rounded_rectangle((x, y, x + tw, y + 32), 14, fill=track)
-        draw_text(x + tw / 2, y + 16, label, 16, anchor="mm")
-        return x + tw + 8
+    mode = {"o30": "O30", "chub50": "B50 · B30 + N20", "b50": "B50 · B35 + B15"}
+    draw_player_banner(canvas, _ASSETS_DIR, dark=dark, avatar=avatar, name=data.player_name,
+                       rating=data.total_rating, title="分池诊断   /   BEST POOL ANALYSIS",
+                       tags=data.tags[:4], caption=mode.get(data.mode, data.mode.upper()))
 
-    panel((28, 24, 1252, 223))
-    d.rounded_rectangle((52, 49, 177, 174), 25, fill=track)
-    if avatar is not None:
-        canvas.alpha_composite(round_clip(avatar, (119, 119), 22), (55, 52))
-    else:
-        draw_text(114, 115, data.player_name.strip()[:1] or "♪", 48, color=accent, anchor="mm")
-    draw_text(203, 56, "BEST POOL ANALYSIS   /   分池诊断", 16, color=accent)
-    draw_text(202, 99, data.player_name or "玩家", 38, limit=572)
-    mode = {"o30": "O30", "chub50": "CHU B50 · B30 + N20", "b50": "B50 · B35 + B15"}
-    x = pill(203, 131, mode.get(data.mode, data.mode.upper()), 210)
-    for tag in data.tags[:4]:
-        if x > 684:
-            break
-        x = pill(x, 131, tag)
-    draw_text(203, 191, data.summary_comment or "暂无诊断数据", 16, color=muted, limit=1018)
-    d.line((810, 57, 810, 164), fill=track, width=2)
-    draw_text(837, 77, "RATING", 15, num=True, color=muted)
-    draw_text(836, 122, f"{data.total_rating:{fmt}}", 43, num=True, limit=195)
-    logo = load_game_sprite(_ASSETS_DIR, f"{game}/logo_2027.png")
-    if logo is not None:
-        place_sprite(canvas, logo, 1054, 63, 163, 87)
-    else:
-        draw_text(1137, 106, "X-VERSE-X" if dark else "CiRCLE", 24, color=accent, num=True, anchor="mm")
-
-    panel((28, 240, 1252, 492))
-    draw_text(55, 271, "01   /   分池表现", 24)
+    panel((28, 228, 1252, 492))
+    draw_text(55, 262, "分池表现", 25)
     paired_delta = "拟合差无数据" if data.mean_fit_delta is None else f"平均拟合差 {data.mean_fit_delta:+.2f}"
-    draw_text(1225, 271, paired_delta, 16, color=muted, anchor="rm")
+    draw_text(205, 262, data.summary_comment or "暂无诊断数据", 17, color=muted, limit=785)
+    draw_text(1225, 262, paired_delta, 16, color=muted, anchor="rm")
     blocks = data.pools[:2]
     if not blocks:
         draw_text(640, 375, "暂无分池成绩", 22, color=muted, anchor="mm")
@@ -137,8 +111,10 @@ def render_best_analysis_card(data: BestAnalysisCardData, avatar: Image.Image | 
         bw = 568 if len(blocks) > 1 else 1168
         x = 55 + i * 607
         d.rounded_rectangle((x, 297, x + bw, 464), 16, fill=track)
-        draw_text(x + 18, 322, p["name"], 21, num=True, color=accent)
-        draw_text(x + bw - 16, 322, f"{p['count']} 谱", 15, anchor="rm")
+        color = accents[2] if i else accent
+        d.rounded_rectangle((x + 15, 307, x + 108, 340), 10, fill=color)
+        draw_text(x + 62, 323, p["name"], 20, num=True, color="#152040" if dark else "white", anchor="mm")
+        draw_text(x + bw - 16, 322, f"{p['count']} 谱", 18, anchor="rm")
         count = p["count"]
         metrics = (
             ("最低", f"{p['min_rating']:{fmt}}"), ("均值", f"{p['mean_rating']:.2f}"),
@@ -146,28 +122,30 @@ def render_best_analysis_card(data: BestAnalysisCardData, avatar: Image.Image | 
         )
         for k, (name, value) in enumerate(metrics):
             tx = x + 19 + k * (bw - 28) / 4
-            draw_text(tx, 354, name, 15, color=muted)
-            draw_text(tx, 383, value if count else "-", 23, num=True)
+            draw_text(tx, 359, name, 16, color=muted)
+            draw_text(tx, 389, value if count else "-", 27, num=True, color=color if k == 0 else ink)
         fit = "-" if p["mean_fit_ds"] is None else f"{p['mean_fit_ds']:.2f}"
         ds = f"{p['mean_ds']:.2f}" if p["mean_ds"] > 0 else "-"
-        draw_text(x + 18, 428,
+        draw_text(x + 18, 435,
                   f"定数 {ds} · 拟合 {fit} · SSS+ {p['sss_plus_count']} · {'AJ' if dark else 'AP'} {p['ap_count']}",
-                  16, limit=bw - 34)
+                  17, limit=bw - 34)
 
     panel((28, 509, 1252, 608))
-    draw_text(55, 542, "02   /   难度分布", 23)
+    draw_text(55, 555, "难度分布", 23)
     entries = [(label, count) for label, count in data.diff_distribution.items() if count > 0][:5]
     if not entries:
-        draw_text(55, 575, "暂无入池难度数据", 17, color=muted)
+        draw_text(260, 555, "暂无入池难度数据", 17, color=muted)
     else:
-        max_count = max(count for _, count in entries)
+        total = sum(count for _, count in entries)
         width_per = 956 / len(entries)
         for i, (label, count) in enumerate(entries):
             x = 261 + i * width_per
             bar_w = int(width_per) - 16
-            draw_text(x, 543, f"{label} {count}", 15, limit=bar_w)
+            short = {"ADVANCED": "ADV", "RE:MASTER": "Re:MAS"}.get(label.upper(), label) if len(entries) == 5 else label
+            draw_text(x, 543, short, 16, limit=bar_w - 85)
+            draw_text(x + bar_w, 543, f"{count} · {count/total:.0%}", 16, anchor="rm", color=muted)
             d.rounded_rectangle((x, 566, x + bar_w, 579), 6, fill=track)
-            seg = max(1, round(bar_w * count / max_count))
+            seg = max(1, round(bar_w * count / total))
             d.rounded_rectangle((x, 566, x + seg, 579), min(6, seg // 2),
                                 fill=diff_colors.get(label.upper(), accent))
 
@@ -178,23 +156,41 @@ def render_best_analysis_card(data: BestAnalysisCardData, avatar: Image.Image | 
         ("偏水谱面", "定数高于拟合", data.easiest_boosters, accents[1]),
         ("替换候选", "按当前 Rating 从低到高", data.drop_candidates, accents[2]),
     )
+    # 无拟合数据时让可用榜单占满整行，避免同一个缺失提示占去两栏。
+    lists = [group for group in lists if group[2]] or [lists[-1]]
+    col_w = (1224 - 18 * (len(lists) - 1)) // len(lists)
     for i, (title, hint, items, emphasis) in enumerate(lists):
-        x = 28 + i * 414
-        panel((x, 625, x + 396, 989))
-        draw_text(x + 19, 655, title, 23, color=emphasis)
-        draw_text(x + 19, 683, hint, 15, color=muted)
+        x = 28 + i * (col_w + 18)
+        panel((x, 625, x + col_w, 989))
+        d.rounded_rectangle((x + 19, 642, x + 25, 693), 3, fill=emphasis)
+        draw_text(x + 39, 655, title, 23, color=emphasis)
+        draw_text(x + 39, 683, hint, 15, color=muted)
+        if len(lists) == 1 and items:
+            for tx, label in ((605, "分池"), (804, "难度 / 定数"), (1050, "分数" if dark else "达成率"), (1216, "Rating")):
+                draw_text(tx, 672, label, 17, color=muted, anchor="rm")
         if not items:
-            message = "无可用拟合数据" if i < 2 and data.mean_fit_delta is None and not (i == 0 and dark) else "暂无符合条件的谱面"
-            draw_text(x + 198, 808, message, 19, color=muted, anchor="mm")
+            message = "暂无符合条件的谱面"
+            draw_text(x + col_w // 2, 808, message, 19, color=muted, anchor="mm")
         for j, c in enumerate(items[:5]):
             y = 714 + j * 52
-            d.line((x + 18, y - 5, x + 376, y - 5), fill=track)
-            draw_text(x + 19, y + 9, f"{j + 1:02d}", 14, color=emphasis, num=True)
-            draw_text(x + 52, y + 8, c["title"] or str(c["music_id"]), 17, limit=243)
-            draw_text(x + 376, y + 9, f"{c['rating']:{fmt}}", 15, num=True, anchor="rm", limit=76)
+            d.line((x + 18, y - 5, x + col_w - 20, y - 5), fill=track)
             ds = f"{c['ds']:.1f}" if c["ds"] > 0 else "-"
+            if len(lists) == 1:
+                cy = y + 19
+                score = c["score"]
+                result = "-" if score is None else f"{score:,.0f}" if dark else f"{score:.4f}%"
+                draw_text(50, cy, f"{j + 1:02d}", 18, num=True, color=emphasis)
+                draw_text(99, cy, c["title"] or str(c["music_id"]), 21, limit=420)
+                draw_text(605, cy, c["pool"], 18, anchor="rm", color=emphasis)
+                draw_text(804, cy, f"{c['level_label']} {ds}", 18, anchor="rm", limit=182)
+                draw_text(1050, cy, result, 20, anchor="rm", num=True)
+                draw_text(1216, cy, f"{c['rating']:{fmt}}", 23, anchor="rm", num=True, color=emphasis)
+                continue
+            draw_text(x + 19, y + 9, f"{j + 1:02d}", 14, color=emphasis, num=True)
+            draw_text(x + 52, y + 8, c["title"] or str(c["music_id"]), 19, limit=col_w - 150)
+            draw_text(x + col_w - 20, y + 9, f"{c['rating']:{fmt}}", 18, num=True, anchor="rm", limit=76)
             fit = f" · 拟合差 {c['fit_delta']:+.2f}" if c["fit_diff"] is not None and c["ds"] > 0 else ""
-            draw_text(x + 52, y + 31, f"{c['pool']} · {c['level_label']} {ds}{fit}", 14, color=muted, limit=324)
+            draw_text(x + 52, y + 31, f"{c['pool']} · {c['level_label']} {ds}{fit}", 14, color=muted, limit=col_w - 72)
     draw_text(33, 1015, "X-VERSE-X   /   CHUNITHM" if dark else "CiRCLE   /   maimai DX", 16)
     draw_text(1248, 1015, "仅分析已入池成绩 · 不预测换谱收益", 16, anchor="rm")
     return canvas.convert("RGB")

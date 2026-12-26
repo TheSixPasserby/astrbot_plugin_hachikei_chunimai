@@ -142,7 +142,7 @@ def render_rating_plan_card(
     _pill(draw, 727, 61, mode, tint, accent)
     logo = load_game_sprite(_ASSETS_DIR, f"{game_dir}/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, 890, 36, 172, 54)
+        place_sprite(canvas, logo, 866, 26, 198, 76)
     else:
         _text(draw, 1064, 60, "X-VERSE-X" if chu else "CiRCLE", 20, accent, anchor="rm", num=True)
 
@@ -161,7 +161,7 @@ def render_rating_plan_card(
         ("可达标", "#155fa6") if data.reached else
         ("当前步数上限", "#975318")
     )
-    _pill(draw, 846, 117, status, badge, "white")
+    _pill(draw, 846, 124, status, badge, "white")
     _text(draw, 846, 165, "模拟后 " + _rating(data.final_rating, chu), 20, ink, width=220)
 
     draw.line((52, 192, 1064, 192), fill=line, width=1)

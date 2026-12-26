@@ -151,7 +151,7 @@ def render_dan_card(
 
     logo = load_game_sprite(_ASSETS_DIR, "mai/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, w - pad - 156, pad + 18, 134, 62)
+        place_sprite(canvas, logo, w - pad - 160, pad + 9, 142, 98)
         d = ImageDraw.Draw(canvas)
 
     tag = "RANDOM DAN · 随机段位挑战" if data.is_random else "DAN COURSE · 段位认证课题"

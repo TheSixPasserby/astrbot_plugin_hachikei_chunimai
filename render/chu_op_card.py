@@ -157,7 +157,7 @@ def render_chu_op_card(
     _pill(d, 785, 86, data.mode_label, bg="#273f58", fg=_AQUA, max_width=190)
     logo = load_game_sprite(_ASSETS_DIR, "chu/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, 1020, 40, 199, 84)
+        place_sprite(canvas, logo, 994, 29, 240, 106)
     else:
         _text(d, (1217, 82), "X-VERSE-X", 24, color=_AQUA, number=True, anchor="rm")
 

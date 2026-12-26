@@ -41,8 +41,7 @@ def _mock_cover(c1: tuple[int, int, int], c2: tuple[int, int, int]) -> Image.Ima
     return im
 
 
-def main() -> int:
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/b30_preview.png")
+def sample_data():
 
     b30_titles = [
         "Grievous Lady", "TiamaT:F minor", "To:Be Continued", "Climax", "Viyella's Tears",
@@ -131,14 +130,14 @@ def main() -> int:
         class_emblem_base=6,
         class_emblem_medal=4,
     )
-    img = render_b30(
-        "HachiKei 示例",
-        17.05,
-        [("Best 30", bests), ("New Best 20", new_bests)],
-        covers,
-        meta=meta,
-    )
-    overall, rating = rank_chu_o30(bests + new_bests, {})
+    return [("Best 30", bests), ("New Best 20", new_bests)], covers, meta
+
+
+def main() -> int:
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/b30_preview.png")
+    sections, covers, meta = sample_data()
+    img = render_b30("HachiKei 示例", 17.05, sections, covers, meta=meta)
+    overall, rating = rank_chu_o30(sections[0][1] + sections[1][1], {})
     render_b30("HachiKei 示例", rating, [("O30 · 全曲 Best 30", overall)], covers,
                meta=meta).save("/tmp/o30_preview.png")
     img.convert("RGB").save(out, quality=92)

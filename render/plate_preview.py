@@ -41,7 +41,7 @@ def _sheet(width, height, game, title):
     _label(draw, 42, 51, title, width-270, 31, ink)
     logo = load_game_sprite(ASSETS_DIR, ("chu" if dark else "mai") + "/logo_2027.png")
     if logo:
-        place_sprite(canvas, logo, width-220, 16, 180, 70)
+        place_sprite(canvas, logo, width-220, 9, 180, 84)
     else:
         draw.text((width-42, 51), "CHUNITHM" if dark else "maimai DX", ink, get_font(23, True), anchor="rm")
     return canvas, draw, ink, muted

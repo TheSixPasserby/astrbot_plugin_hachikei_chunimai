@@ -172,7 +172,7 @@ def render_scoreline_card(data: ScorelineCardData, cover: Image.Image | None = N
     label(218, 94, data.title or "未命名曲目", 35, width=627)
     logo = load_game_sprite(_ASSETS_DIR, f"{folder}/logo_2027.png")
     if logo is not None:
-        place_sprite(canvas, logo, 866, 44, 158, 61)
+        place_sprite(canvas, logo, 856, 36, 177, 113)
     else:
         label(1024, 71, "X-VERSE-X" if dark else "CiRCLE", 19, accent, anchor="rm", number=True)
 

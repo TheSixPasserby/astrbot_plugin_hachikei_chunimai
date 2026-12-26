@@ -8,7 +8,7 @@ from ..data.unified import UnifiedScore, chu_rank_label, compute_dx_stars
 from .badges import render_dx_stars, render_rank_badge
 from .canvas import (ASSETS_DIR, build_layered_background, draw_frosted_panel,
                      place_sprite, round_clip, truncate_text)
-from .font import get_font
+from .font import fit_score_font, get_font
 from .sprites import compose_dx_stars_sprite, load_game_sprite
 
 
@@ -57,7 +57,7 @@ def render_song_card(data: SongCardData, cover: Image.Image | None = None) -> Im
 
     def label(x, y, value, size, width, color=ink, anchor="lm", bold=True):
         font = get_font(size, bold=bold)
-        text = truncate_text(draw, str(value), font, width)
+        text = truncate_text(draw, " ".join(str(value).splitlines()), font, width)
         draw.text((x, y), text, font=font, fill=color, anchor=anchor)
 
     draw_frosted_panel(canvas, (24, 24, 1096, 282), radius=28, fill=fill)
@@ -66,13 +66,18 @@ def render_song_card(data: SongCardData, cover: Image.Image | None = None) -> Im
     else:
         draw.rounded_rectangle((48, 48, 258, 258), 20, "#263d6a")
         label(153, 153, "NO JACKET", 22, 190, "white", "mm")
-    label(284, 61, "CHUNITHM   /   X-VERSE-X" if chu else "maimai DX   /   CiRCLE", 19, 520, accent)
-    ident = f"{data.chart_type}   #{data.song_id}".strip()
-    width = min(232, int(draw.textlength(ident, get_font(19, bold=True))) + 32)
-    draw.rounded_rectangle((1066-width, 43, 1066, 79), 16, "#344c82" if chu else "#def2ff")
-    label(1066-width//2, 61, ident, 19, width-24, accent, "mm")
-    label(284, 106, data.title, 39, 778)
-    label(285, 148, data.artist, 23, 776, muted, bold=False)
+    logo = sprite("logo_2027.png")
+    if logo is not None:
+        place_sprite(canvas, logo, 893, 39, 181, 123)
+    ident = f"{data.chart_type}  #{data.song_id}".strip()
+    edition = "CHUNITHM   /   X-VERSE-X" if chu else "maimai DX   /   CiRCLE"
+    label(284, 61, f"{edition}     ·     {ident}", 19, 590, accent)
+    title = " ".join(data.title.split())
+    for size in (39, 35, 31, 27):
+        if draw.textlength(title, font=get_font(size, True)) <= 590:
+            break
+    label(284, 106, title, size, 590)
+    label(285, 148, data.artist, 23, 590, muted, bold=False)
     x = 284
     for text, limit in [(data.genre, 230), (f"BPM  {data.bpm}", 140), (data.version, 296)]:
         font = get_font(18, bold=True)
@@ -87,13 +92,16 @@ def render_song_card(data: SongCardData, cover: Image.Image | None = None) -> Im
     keys = ("tap", "hold", "slide") + (("air", "flick") if chu else ("touch", "break")) + ("total",)
     names = ["BAS", "ADV", "EXP", "MAS", "ULT" if chu else "Re:MAS"]
     personal = any(row.score for row in data.difficulties)
+    tones = ("#19b5cc", "#ffb531", "#8766ed", "#46c98a", "#ff5474")
     for n, row in enumerate(data.difficulties):
         y = 300 + 157*n
         i = row.diff_index
         color = ("#109767", "#c1770a", "#dc405e", "#8551d0", "#364269" if chu else "#bb55b0")[min(i, 4)]
-        draw_frosted_panel(canvas, (24, y, 1096, y+142), fill=fill, outline=color, border_width=3)
+        draw_frosted_panel(canvas, (24, y, 1096, y+142), fill=fill, outline=color, border_width=2)
+        draw.line((718, y+18, 718, y+124), "#43567c" if chu else "#d8e3ef", 2)
         draw.rounded_rectangle((40, y+14, 167, y+128), 16, color)
-        label(104, y+43, names[i] if 0 <= i < 5 else "EX", 20, 118, "white", "mm")
+        draw.line((57, y+62, 150, y+62), "white", 1)
+        label(104, y+39, names[i] if 0 <= i < 5 else "EX", 20, 118, "white", "mm")
         label(104, y+88, row.level_label, 40, 116, "white", "mm")
         ds = "—" if row.ds is None else f"{row.ds:.1f}"
         label(190, y+32, f"CN  {ds}", 23, 147)
@@ -114,26 +122,35 @@ def render_song_card(data: SongCardData, cover: Image.Image | None = None) -> Im
         label(190, y+70, "谱师   " + (row.charter or "—"), 18, 505, muted, bold=False)
         for k, key in enumerate(keys):
             x = 224 + k*86
-            label(x, y+99, key.upper(), 13, 81, muted, "mm")
+            if k < 5:
+                draw.rounded_rectangle((x-34, y+86, x+34, y+89), 1, tones[k])
+            label(x, y+102, key.upper(), 14, 81, muted, "mm")
             label(x, y+121, row.notes.get(key, "—"), 19, 81, accent if k == 5 else ink, "mm")
         s = row.score
         if not s:
-            if not personal:
-                total = row.notes.get("total", 0)
-                if total:
-                    x = 747
-                    for key, tone in zip(keys[:-1], ("#19b5cc", "#ffb531", "#8766ed", "#46c98a", "#ff5474")):
-                        w = round(310*row.notes.get(key, 0)/total)
-                        if w:
-                            draw.rectangle((x, y+83, x+w-1, y+94), tone)
-                            x += w
-                    label(747, y+54, f"{total:,}   NOTES", 24, 300)
+            total = row.notes.get("total", 0)
+            counts = [max(0, row.notes.get(key, 0)) for key in keys[:-1]]
+            if total:
+                label(745, y+43, f"{total:,}   NOTES", 23, 196)
+                if personal:
+                    label(1064, y+43, "暂无成绩", 17, 102, muted, "rm")
+                # 分项可能缺失，也可能包含重叠统计。限制累计宽度，保留未知部分的底色。
+                scale = max(total, sum(counts))
+                draw.rectangle((746, y+69, 1063, y+82), "#455475" if chu else "#e2eaf5")
+                used = 0
+                for count, tone in zip(counts, tones):
+                    start = round(318 * used / scale)
+                    used += count
+                    end = round(318 * used / scale)
+                    if end > start:
+                        draw.rectangle((746+start, y+69, 745+end, y+82), tone)
+                label(746, y+105, "物量分布", 16, 300, muted)
             else:
-                label(900, y+71, "NO RECORD", 18, 300, muted, "mm")
+                label(900, y+71, "暂无成绩" if personal else "暂无物量数据", 18, 300, muted, "mm")
             continue
-        draw.line((718, y+20, 718, y+122), muted)
         value = f"{s.score or 0:,}" if chu else f"{s.achievements or 0:.4f}%"
-        label(740, y+36, value, 32, 227)
+        font = fit_score_font(value, 36, 215)
+        draw.text((740, y+36), value, font=font, fill=ink, anchor="lm")
         rank = (s.rate or (chu_rank_label(s.score or 0) if chu else "")).lower().replace("+", "p")
         if rank:
             place_sprite(canvas, sprite(f"rank/{rank}.png") or render_rank_badge(rank), 964, y+15, 110, 43)

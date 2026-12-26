@@ -872,7 +872,8 @@ async def table_result(event, mgr, cache, game, text, mode="ds_table", player=No
         raise QueryError(f"页码范围 1–{pages}")
     groups = defaultdict(list)
     items.sort(key=lambda t: -t.ds)
-    for t in items[(page - 1) * 240:page * 240]:
+    page_items = items[(page - 1) * 240:page * 240]
+    for t in page_items:
         groups[f"{t.ds:.1f}"].append(t)
     title = (
         ("中二 " if chu else "")
@@ -888,15 +889,16 @@ async def table_result(event, mgr, cache, game, text, mode="ds_table", player=No
         title += f"   第{page}页 / 共{pages}页"
     if cache:
         try:
-            plate = banner = None
+            pid = banner = None
             if not ds_mode:
                 if chu:
                     banner = resolve_chu_trophy_banner(text, versions=q.versions)
                 else:
                     pid, _ = resolve_mai_plate_id(text, versions=q.versions, plate_goal=q.plate_goal)
-                    if pid:
-                        plate = await fetch_player_asset(cache, game, "plate", pid)
-            covers = await prefetch_covers(cache, items)
+            covers, plate = await asyncio.gather(
+                prefetch_covers(cache, page_items, completion=True),
+                fetch_player_asset(cache, game, "plate", pid),
+            )
             pic = await render_image_async(
                 render_completion_table,
                 title,
